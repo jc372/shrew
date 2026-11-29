@@ -1,0 +1,17 @@
+name: Test Shrew
+
+on: [push, pull_request]
+
+jobs:
+  smoke:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - run: sudo apt-get update && sudo apt-get install -y appstream desktop-file-utils libegl1 libgl1 libxkbcommon0
+      - run: python -m pip install 'PySide6>=6.11,<6.13'
+      - run: cmake -S . -B build
+      - run: ctest --test-dir build --output-on-failure
+      - run: cpack --config build/CPackConfig.cmake -B dist

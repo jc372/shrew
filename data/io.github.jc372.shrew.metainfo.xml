@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>io.github.jc372.shrew</id>
+  <name>Shrew</name>
+  <summary>Monitor Linux hardware and system activity</summary>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>MIT</project_license>
+  <url type="homepage">https://github.com/jc372/shrew</url>
+  <url type="bugtracker">https://github.com/jc372/shrew/issues</url>
+  <developer id="io.github.jc372">
+    <name>jc372</name>
+  </developer>
+  <description>
+    <p>Shrew brings live resource use and hardware details together in one dashboard. See CPU and memory activity, inspect processes, and watch disk and network traffic over time.</p>
+    <p>Explore storage usage with a browsable disk map and see graphics, battery, fan, and thermal readings where your hardware supplies them.</p>
+  </description>
+  <launchable type="desktop-id">io.github.jc372.shrew.desktop</launchable>
+  <provides>
+    <binary>shrew</binary>
+  </provides>
+  <releases>
+    <release type="development" version="0.1.0" date="2026-11-28">
+      <description>
+        <p>First standalone preview of the Shrew system dashboard.</p>
+      </description>
+    </release>
+  </releases>
+  <content_rating type="oars-1.1" />
+</component>

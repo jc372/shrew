@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Shrew
+GenericName=System Monitor
+Comment=See live CPU, memory, GPU, storage, and network activity
+Exec=shrew
+Icon=io.github.jc372.shrew
+Terminal=false
+Categories=System;Monitor;
+Keywords=CPU;GPU;Memory;Disk;Network;Processes;Sensors;
