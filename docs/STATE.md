@@ -1,6 +1,6 @@
 # State
 
-As of: 2026-11-28
+As of: 2026-11-29
 
 ## Working
 
@@ -19,17 +19,21 @@ As of: 2026-11-28
 
 - The project is a standalone preview. The CPack archive assumes the system
   provides Python, PySide6, and Qt Quick.
+- The [Flatpak preview](flatpak.md) built from the Flathub Freedesktop 26.08
+  runtime, installed as a user Flatpak, and rendered under GNOME Wayland on
+  ARM64. No store submission was made.
 
 ## Known problems
 
 - Host process, GPU, disk, and sensor readings are hardware- and
-  permissions-dependent. They have not been validated through a Flatpak
-  sandbox.
+  permissions-dependent. The sandbox trial confirmed that host processes
+  stay hidden and that host network and folder data require additional
+  access. The VM has no physical battery, GPU telemetry, or thermal sensors.
 
 ## Next
 
 - Choose the first public store or distribution channel and verify installation
-  on a clean system for that channel. For Flathub, test host telemetry access
-  and validate the sandbox permissions before submission.
+  on a clean system for that channel. For Flathub, settle the reduced-mode
+  or host-collector design before submission.
 - Attach the development archive to a release once the repository is ready
   for public distribution. Add the public screenshot URL to AppStream then.
