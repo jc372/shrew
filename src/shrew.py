@@ -28,12 +28,16 @@ class Dashboard:
         self.js_window = engine.newQObject(window)
         self.settings = QSettings('jc372', 'Shrew Standalone')
         self.jobs = {}
-        for key in ('startPage', 'processView', 'coreView', 'sensorView', 'hiddenSensors'):
+        for key in ('startPage', 'processView', 'coreView', 'sensorView', 'hiddenSensors', 'refreshMs'):
             saved = self.settings.value(key)
             if saved is not None:
-                value = json.loads(saved)
+                try:
+                    value = json.loads(saved)
+                except (TypeError, ValueError):
+                    continue
                 self.js_window.setProperty(key, self.js_value(value))
 
+        self.window.show()
         self.window.optionChanged.connect(self.save_option)
         self.window.scanDirectory.connect(self.scan)
         self.window.pageChanged.connect(self.page_changed)
@@ -146,6 +150,7 @@ class Dashboard:
     def pause_changed(self):
         self.call('resetBaseline')
         self.sample()
+        self.sensors()
 
     def close(self):
         self.live_timer.stop()
@@ -199,7 +204,6 @@ def create_window(app):
     window = engine.rootObjects()[0]
     screen = app.primaryScreen().availableGeometry()
     window.resize(min(window.width(), screen.width()), min(window.height(), screen.height()))
-    window.show()
     return engine, window
 
 

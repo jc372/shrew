@@ -12,23 +12,32 @@ ships its Plasma widget and GNOME extension.
 
 ## Run and install
 
-You need Python 3.11 or newer, PySide6 with Qt Quick Controls and SVG support,
-and GNU coreutils. Use the Qt Wayland plugin on Wayland. On Fedora, the Qt
-packages are `python3-pyside6` and `qt6-qtwayland`. UPower and UDisks provide
-extra battery and storage readings where available.
+You need Python 3.11 or newer, PySide6 6.11 or newer with Qt Quick Controls
+and SVG support, and GNU coreutils. Use the Qt Wayland plugin on Wayland. On
+Fedora, the Qt packages are `python3-pyside6` and `qt6-qtwayland`. Shrew
+uses `busctl` to read extra battery and drive-health data when UPower and
+UDisks are available. Hardware readings vary with the hardware, drivers, and
+the files readable by your user.
 
-Run from a checkout with `python3 src/shrew.py`, or build and install it for
-your user:
+Download `shrew-0.1.1.tar.gz` from [GitHub Releases](https://github.com/jc372/shrew/releases)
+and run it as your regular user.
+
+```sh
+tar -xzf shrew-0.1.1.tar.gz
+./shrew-0.1.1/bin/shrew
+```
+
+Keep the extracted `bin/` and `share/` directories together. The archive
+ships the app and uses the Python and Qt dependencies installed on your system.
+
+Run from a checkout with `python3 src/shrew.py`, or use CMake to install it
+with a desktop launcher for your user.
 
 ```sh
 cmake -S . -B build -DBUILD_TESTING=OFF
 cmake --install build --prefix ~/.local
 ~/.local/bin/shrew
 ```
-
-You can also extract `shrew-0.1.0.tar.gz` and run its `bin/shrew` directly. Keep
-the `bin/` and `share/` directories together. The archive uses the same
-system dependencies as the installed app.
 
 ## Build and test
 
@@ -41,9 +50,8 @@ cpack --config build/CPackConfig.cmake -B dist
 The tests launch the real dashboard offscreen, check live readings, and run
 desktop-entry and AppStream validation when those tools are installed.
 
-The package includes a desktop entry, icon, and AppStream metadata. Live
-host process and hardware readings still need validation under a sandbox
-before submitting Shrew to a Flatpak store.
+If PySide6 is installed in a virtual environment, pass its Python executable
+as `-DPython3_EXECUTABLE=/path/to/venv/bin/python` when configuring tests.
 
 ## License
 

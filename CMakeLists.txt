@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.20)
-project(Shrew VERSION 0.1.0 LANGUAGES NONE)
+project(Shrew VERSION 0.1.1 LANGUAGES NONE)
 
 set(CMAKE_INSTALL_LIBDIR "lib" CACHE PATH "Object code libraries")
 include(GNUInstallDirs)
@@ -11,7 +11,8 @@ configure_file(src/version.py.in version.py @ONLY)
 install(PROGRAMS "${CMAKE_CURRENT_BINARY_DIR}/shrew" DESTINATION "${CMAKE_INSTALL_BINDIR}")
 install(FILES src/shrew.py "${CMAKE_CURRENT_BINARY_DIR}/version.py" DESTINATION "${CMAKE_INSTALL_DATADIR}/shrew")
 install(DIRECTORY src/ui src/code DESTINATION "${CMAKE_INSTALL_DATADIR}/shrew"
-    FILES_MATCHING PATTERN "*.py" PATTERN "*.qml" PATTERN "*.js")
+    FILES_MATCHING PATTERN "*.py" PATTERN "*.qml" PATTERN "*.js"
+    PATTERN "__pycache__" EXCLUDE)
 install(FILES "data/${SHREW_APP_ID}.desktop" DESTINATION "${CMAKE_INSTALL_DATADIR}/applications")
 install(FILES "data/${SHREW_APP_ID}.metainfo.xml" DESTINATION "${CMAKE_INSTALL_DATADIR}/metainfo")
 install(FILES "data/${SHREW_APP_ID}.svg"

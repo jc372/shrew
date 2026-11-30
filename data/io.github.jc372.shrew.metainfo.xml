@@ -18,7 +18,18 @@
   <provides>
     <binary>shrew</binary>
   </provides>
+  <screenshots>
+    <screenshot type="default">
+      <image>https://raw.githubusercontent.com/jc372/shrew/v0.1.1/docs/shrew-overview.png</image>
+      <caption>The overview dashboard with example readings</caption>
+    </screenshot>
+  </screenshots>
   <releases>
+    <release version="0.1.1" date="2026-11-30">
+      <description>
+        <p>First public standalone release. Restores the saved start page, process view, and refresh interval at launch.</p>
+      </description>
+    </release>
     <release type="development" version="0.1.0" date="2026-11-28">
       <description>
         <p>First standalone preview of the Shrew system dashboard.</p>

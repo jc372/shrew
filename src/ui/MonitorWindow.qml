@@ -1021,11 +1021,6 @@ ApplicationWindow {
             id: tabBar
             Layout.fillWidth: true
             currentIndex: Math.max(0, monitor.tabs.findIndex(tab => tab.page === monitor.page))
-            onCurrentIndexChanged: {
-                const tab = monitor.tabs[currentIndex]
-                if (tab && tab.page !== monitor.page)
-                    monitor.page = tab.page
-            }
             Repeater {
                 model: monitor.tabs
                 // Tabs keep their natural width and the bar scrolls sideways when they don't fit.
@@ -1033,6 +1028,7 @@ ApplicationWindow {
                     required property var modelData
                     text: modelData.title.replace("&", "&&")
                     width: Math.max(implicitWidth + 8, (monitor.width - 48) / monitor.tabs.length)
+                    onClicked: monitor.page = modelData.page
                 }
             }
         }
