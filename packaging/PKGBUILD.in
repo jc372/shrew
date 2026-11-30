@@ -1,0 +1,20 @@
+# Build from a local Shrew checkout. CMake generates this file in the build directory.
+pkgname=shrew
+pkgver=@PROJECT_VERSION@
+pkgrel=1
+pkgdesc='Shrew Linux system monitor'
+arch=('any')
+url='https://github.com/jc372/shrew'
+license=('MIT')
+depends=('python>=3.11' 'pyside6>=6.11' 'qt6-declarative' 'qt6-svg' 'coreutils')
+optdepends=('qt6-wayland: Wayland support' 'upower: battery readings' 'udisks2: drive health')
+makedepends=('cmake')
+
+build() {
+    cmake -S '@CMAKE_CURRENT_SOURCE_DIR@' -B "$srcdir/build" \
+        -DCMAKE_INSTALL_PREFIX=/usr -DBUILD_TESTING=OFF
+}
+
+package() {
+    DESTDIR="$pkgdir" cmake --install "$srcdir/build"
+}

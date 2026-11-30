@@ -36,6 +36,8 @@ context and read [project state](docs/STATE.md) before changing it.
 | Python | 3.14.10 | Requires 3.11 or later |
 | Qt and PySide6 | 6.12 | Qt Quick Controls and SVG, plus Wayland platform support where needed |
 | CMake | 4.5.1 | Configures tests, installation, and CPack archive |
+| dpkg-deb / RPM | 1.23.11 / 6.0.1 | CPack `DEB` and `RPM` generators, with architecture-independent payloads |
+| makepkg | 7.1.0 | CMake generates `build/PKGBUILD` for the local checkout, with `arch=('any')` |
 
 CTest sets `QT_QPA_PLATFORM=offscreen`, `QT_QUICK_BACKEND=software`, and
 `QT_FORCE_STDERR_LOGGING=1`. Set `Python3_EXECUTABLE` at configure time if

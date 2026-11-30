@@ -21,8 +21,9 @@ As of: 2026-11-30
 
 ## In flight
 
-- The first public release is prepared as a native GitHub release archive.
-  The archive uses the system's Python, PySide6, and Qt Quick.
+- The first public release has a portable archive and native Arch, Fedora,
+  and Debian packages. The packages use the distro's Python, PySide6,
+  and Qt Quick. The portable archive uses the installed dependencies.
 
 ## Known problems
 
@@ -33,5 +34,5 @@ As of: 2026-11-30
 ## Next
 
 - For the GitHub release, make the repository public, tag the release
-  commit as `v0.1.1`, attach the archive and SHA-256 file, and verify the
+  commit as `v0.1.1`, attach the archive, native packages, and `SHA256SUMS`, and verify the
   tagged AppStream screenshot URL.
