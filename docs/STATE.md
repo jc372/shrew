@@ -22,8 +22,7 @@ As of: 2026-11-30
 | Debian sid x86-64 QEMU guest, PySide6 6.11.2 | 0.1.1 at `92b7aae` | APT installed the DEB. The native and portable launchers and dashboard checks passed under Weston Wayland. |
 | Fedora 45 x86-64 QEMU guest, PySide6 6.11.2 | 0.1.1 at `92b7aae` | DNF installed the RPM. The native and portable launchers and dashboard checks passed under Weston Wayland. |
 | ARM64 Zenbook, PySide6 6.12.0 | 0.1.1 | Offscreen dashboard tests verified saved view options, refresh interval, live memory, pause and resume, and a disk scan. The extracted archive launched offscreen. Desktop entry and AppStream validation passed. |
-| Fedora 45 ARM64 QEMU guest, GNOME Shell 51.1 | 0.1.0 | Portable archive launched under GNOME Wayland with PySide6 6.11.2. The separate Flatpak preview also installed and plotted live data under Wayland. |
-| CachyOS x86-64 host, KDE Plasma Wayland | 0.1.0 Flatpak preview | The Flatpak built, installed, launched, and passed dashboard smoke checks after adding the GSSAPI library required by the x86-64 Qt wheel. See the [Flatpak test notes](https://github.com/jc372/shrew/blob/flatpak-preview/docs/flatpak.md). |
+| Fedora 45 ARM64 QEMU guest, GNOME Shell 51.1 | 0.1.0 | Portable archive launched under GNOME Wayland with PySide6 6.11.2. |
 
 The x86-64 VM checks verified live memory, restored settings, pause and
 resume, and a disk scan for both native packages and the portable archive.
@@ -41,8 +40,7 @@ App-menu launch and ARM64 native package installation remain unverified for
 ## Known problems
 
 - Host process, GPU, disk, and sensor readings are hardware- and
-  permissions-dependent. The separate Flatpak preview has reduced host
-  visibility, including limited process, network, and filesystem readings.
+  permissions-dependent.
 
 ## Next
 
