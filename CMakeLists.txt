@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.20)
-project(Shrew VERSION 0.1.1 LANGUAGES NONE)
+project(Shrew VERSION 0.1.2 LANGUAGES NONE)
 
 set(CMAKE_INSTALL_LIBDIR "lib" CACHE PATH "Object code libraries")
 include(GNUInstallDirs)
@@ -19,6 +19,15 @@ install(FILES "data/${SHREW_APP_ID}.svg"
     DESTINATION "${CMAKE_INSTALL_DATADIR}/icons/hicolor/scalable/apps")
 install(FILES "data/${SHREW_APP_ID}.svg" DESTINATION "${CMAKE_INSTALL_DATADIR}/shrew")
 install(FILES LICENSE DESTINATION "${CMAKE_INSTALL_DATADIR}/licenses/shrew")
+
+option(SHREW_WITH_PLASMA "Bundle the Plasma 6 widget with Shrew" OFF)
+if(SHREW_WITH_PLASMA)
+    configure_file(plasma/metadata.json.in plasma/metadata.json @ONLY)
+    set(SHREW_PLASMOID_DIR "${CMAKE_INSTALL_DATADIR}/plasma/plasmoids/${SHREW_APP_ID}")
+    install(FILES "${CMAKE_CURRENT_BINARY_DIR}/plasma/metadata.json" DESTINATION "${SHREW_PLASMOID_DIR}")
+    install(DIRECTORY plasma/contents DESTINATION "${SHREW_PLASMOID_DIR}")
+    install(FILES src/ui/ShrewIcon.qml DESTINATION "${SHREW_PLASMOID_DIR}/contents/ui")
+endif()
 
 include(CTest)
 if(BUILD_TESTING)
