@@ -13,8 +13,7 @@ ships its Plasma widget and GNOME extension.
 ## Downloads
 
 See the [download and install table](https://github.com/jc372/shrew/blob/release/0.1.1/README.md#downloads)
-for the Shrew 0.1.1 Arch, Debian, Fedora, and portable packages, their checksums,
-and the separate x86-64 Flatpak preview.
+for the Shrew 0.1.1 Arch, Debian, Fedora, and portable packages and their checksums.
 
 ## Run and install from source
 
@@ -47,9 +46,7 @@ cpack --config build/CPackConfig.cmake -B dist
 The tests launch the real dashboard offscreen, check live readings, and run
 desktop-entry and AppStream validation when those tools are installed.
 
-The package includes a desktop entry, icon, and AppStream metadata. Live
-host process and hardware readings still need validation under a sandbox
-before submitting Shrew to a Flatpak store.
+The package includes a desktop entry, icon, and AppStream metadata.
 
 ## License
 
