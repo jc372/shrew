@@ -10,24 +10,26 @@ Shrew started as a dashboard in [Widgets](https://github.com/jc372/widgets).
 The standalone app has its own launcher, settings, and package. Widgets still
 ships its Plasma widget and GNOME extension.
 
-## Install
+## Downloads
 
 Choose a package from [GitHub Releases](https://github.com/jc372/shrew/releases)
 and install it with your package manager.
 
 The same package files can be used on ARM64 and x86-64 where the required
-Python and Qt packages are available. Before installing, download
-`SHA256SUMS` alongside your package and verify it:
+Python and Qt packages are available. Download
+[SHA256SUMS](https://github.com/jc372/shrew/releases/download/v0.1.1/SHA256SUMS)
+alongside your package and verify it:
 
 ```sh
 sha256sum --ignore-missing -c SHA256SUMS
 ```
 
-| Distribution | Install command |
-| --- | --- |
-| Arch Linux and derivatives | `sudo pacman -U ./shrew-0.1.1-1-any.pkg.tar.zst` |
-| Fedora with PySide6 6.11 or newer | `sudo dnf install ./shrew-0.1.1-1.noarch.rpm` |
-| Debian unstable or a compatible distribution with PySide6 6.11 or newer | `sudo apt install ./shrew_0.1.1-1_all.deb` |
+| Distribution | Download | Install command |
+| --- | --- | --- |
+| Arch Linux and derivatives | [Arch package](https://github.com/jc372/shrew/releases/download/v0.1.1/shrew-0.1.1-1-any.pkg.tar.zst) | `sudo pacman -U ./shrew-0.1.1-1-any.pkg.tar.zst` |
+| Fedora with PySide6 6.11 or newer | [RPM](https://github.com/jc372/shrew/releases/download/v0.1.1/shrew-0.1.1-1.noarch.rpm) | `sudo dnf install ./shrew-0.1.1-1.noarch.rpm` |
+| Debian unstable or a compatible distribution with PySide6 6.11 or newer | [DEB](https://github.com/jc372/shrew/releases/download/v0.1.1/shrew_0.1.1-1_all.deb) | `sudo apt install ./shrew_0.1.1-1_all.deb` |
+| Linux with Python and Qt installed | [Portable archive](https://github.com/jc372/shrew/releases/download/v0.1.1/shrew-0.1.1.tar.gz) | See [portable archive instructions](#portable-archive). |
 
 After installation, open Shrew from your app menu or run `shrew`.
 See the [install and launch test results](docs/STATE.md#install-and-launch-tests)
@@ -50,6 +52,21 @@ tar -xzf shrew-0.1.1.tar.gz
 ```
 
 Keep the extracted `bin/` and `share/` directories together.
+
+### Flatpak preview
+
+Download the [0.1.0 x86-64 Flatpak bundle](https://github.com/jc372/shrew/releases/download/v0.1.0-flatpak-preview/shrew-0.1.0-preview-x86_64.flatpak)
+and its [SHA256SUMS](https://github.com/jc372/shrew/releases/download/v0.1.0-flatpak-preview/SHA256SUMS)
+into a separate folder. With Flathub configured, verify and install the bundle:
+
+```sh
+sha256sum -c SHA256SUMS
+flatpak install --user ./shrew-0.1.0-preview-x86_64.flatpak
+flatpak run io.github.jc372.shrew
+```
+
+The sandbox limits host process, network, and filesystem readings. See the
+[Flatpak test results](https://github.com/jc372/shrew/blob/flatpak-preview/docs/flatpak.md).
 
 ### Install from source
 
