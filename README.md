@@ -30,6 +30,8 @@ sha256sum --ignore-missing -c SHA256SUMS
 | Debian unstable or a compatible distribution with PySide6 6.11 or newer | `sudo apt install ./shrew_0.1.1-1_all.deb` |
 
 After installation, open Shrew from your app menu or run `shrew`.
+See the [install and launch test results](docs/STATE.md#install-and-launch-tests)
+for the machines and package formats tested.
 
 ### Portable archive
 

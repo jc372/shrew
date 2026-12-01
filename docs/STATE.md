@@ -12,12 +12,25 @@ As of: 2026-11-30
   main at `48cbd46` (Shrew widget 1.9.0). The collectors and shared UI
   components match; the dashboard has the standalone title and handles
   tab selection without resetting the open page when battery data arrives.
-- Offscreen tests on the ARM64 Zenbook passed with PySide6 6.12.0, including
-  restored view options and refresh interval, live memory data, pause and
-  resume, and a disk scan. The extracted 0.1.1 archive ran offscreen.
-  The desktop file and AppStream metadata passed validation.
-- The 0.1.0 archive launched on Fedora 45 ARM64 with GNOME Shell 51.1 on Wayland
-  using the guest's PySide6 6.11.2.
+
+## Install and launch tests
+
+| Environment | Shrew build | Install and launch result |
+| --- | --- | --- |
+| CachyOS x86-64 host, PySide6 6.12.0 | 0.1.1 at `92b7aae` | CMake user-prefix install and portable archive launched offscreen. Dashboard, desktop entry, and AppStream tests passed. |
+| Arch Linux x86-64 QEMU guest, PySide6 6.12.0 | 0.1.1 at `92b7aae` | `pacman -U` installed the native package. The native and portable launchers and dashboard checks passed under Weston Wayland. |
+| Debian sid x86-64 QEMU guest, PySide6 6.11.2 | 0.1.1 at `92b7aae` | APT installed the DEB. The native and portable launchers and dashboard checks passed under Weston Wayland. |
+| Fedora 45 x86-64 QEMU guest, PySide6 6.11.2 | 0.1.1 at `92b7aae` | DNF installed the RPM. The native and portable launchers and dashboard checks passed under Weston Wayland. |
+| ARM64 Zenbook, PySide6 6.12.0 | 0.1.1 | Offscreen dashboard tests verified saved view options, refresh interval, live memory, pause and resume, and a disk scan. The extracted archive launched offscreen. Desktop entry and AppStream validation passed. |
+| Fedora 45 ARM64 QEMU guest, GNOME Shell 51.1 | 0.1.0 | Portable archive launched under GNOME Wayland with PySide6 6.11.2. The separate Flatpak preview also installed and plotted live data under Wayland. |
+| CachyOS x86-64 host, KDE Plasma Wayland | 0.1.0 Flatpak preview | The Flatpak built, installed, launched, and passed dashboard smoke checks after adding the GSSAPI library required by the x86-64 Qt wheel. See the [Flatpak test notes](https://github.com/jc372/shrew/blob/flatpak-preview/docs/flatpak.md). |
+
+The x86-64 VM checks verified live memory, restored settings, pause and
+resume, and a disk scan for both native packages and the portable archive.
+The Arch guest disk was expanded to fit the Qt dependencies. The Debian
+smoke test used a QtCore event loop because QtTest is packaged separately.
+App-menu launch and ARM64 native package installation remain unverified for
+0.1.1.
 
 ## In flight
 
