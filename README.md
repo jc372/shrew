@@ -15,6 +15,14 @@ ships its Plasma widget and GNOME extension.
 Choose a package from [GitHub Releases](https://github.com/jc372/shrew/releases)
 and install it with your package manager.
 
+The same package files can be used on ARM64 and x86-64 where the required
+Python and Qt packages are available. Before installing, download
+`SHA256SUMS` alongside your package and verify it:
+
+```sh
+sha256sum --ignore-missing -c SHA256SUMS
+```
+
 | Distribution | Install command |
 | --- | --- |
 | Arch Linux and derivatives | `sudo pacman -U ./shrew-0.1.1-1-any.pkg.tar.zst` |
@@ -22,7 +30,6 @@ and install it with your package manager.
 | Debian unstable or a compatible distribution with PySide6 6.11 or newer | `sudo apt install ./shrew_0.1.1-1_all.deb` |
 
 After installation, open Shrew from your app menu or run `shrew`.
-Run `sha256sum -c SHA256SUMS` in the download directory to verify the release files.
 
 ### Portable archive
 
