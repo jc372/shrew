@@ -5,7 +5,7 @@ import sys
 import tempfile
 import time
 
-from PySide6.QtCore import QSettings
+from PySide6.QtCore import QObject, QSettings
 from PySide6.QtGui import QGuiApplication
 from PySide6.QtTest import QTest
 
@@ -56,6 +56,33 @@ def main():
             dashboard.run('scan', [str(fixture)], results.append, disk=True)
             wait_until(lambda: bool(results))
             assert results[0]['path'] == str(fixture), results[0]
+            # Use duplicate labels and an unreadable channel to exercise persistent selection.
+            window.setProperty('paused', True)
+            dashboard.set('fans', [
+                {'id': 'a', 'name': 'test · Pump', 'channel': 'fan1', 'value': 0},
+                {'id': 'b', 'name': 'test · Pump', 'channel': 'fan7', 'value': 2818},
+                {'id': 'c', 'name': 'test · Other', 'channel': 'fan3', 'value': None},
+            ])
+            dashboard.call('setOption', 'aioEnabled', True)
+            dashboard.call('setOption', 'pumpSensorId', 'b')
+            dashboard.call('setOption', 'startPage', 'aio')
+            window.setProperty('page', window.property('aioPage'))
+            picker = window.findChild(QObject, 'pumpSensorPicker')
+            assert picker.property('currentIndex') == 2
+            assert dashboard.js_window.property('pumpSensor').toVariant()['value'] == 2818
+            dashboard.set('fans', [])
+            assert dashboard.js_window.property('pumpSensor').isNull()
+            assert settings.value('pumpSensorId') == '"b"'
+
+            restored_engine, restored_window = create_window(app)
+            restored = Dashboard(restored_engine, restored_window)
+            try:
+                assert restored_window.property('page') == restored_window.property('aioPage')
+                assert restored_window.property('pumpSensorId') == 'b'
+            finally:
+                restored.close()
+                restored_window.close()
+
             print('Shrew rendered and verified saved options, live memory, pause/resume, and disk scan data.')
         finally:
             dashboard.close()

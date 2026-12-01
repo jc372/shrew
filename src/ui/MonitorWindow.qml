@@ -61,9 +61,9 @@ ApplicationWindow {
     }
 
     // Pages, in tab order. The keys are what the "Open on" option stores.
-    readonly property var pageKeys: ["overview", "processes", "cpu", "gpu", "power", "storage", "diskmap", "network", "sensors", "system"]
+    readonly property var pageKeys: ["overview", "processes", "cpu", "gpu", "power", "storage", "diskmap", "network", "sensors", "system", "aio"]
     readonly property var pageTitles: [qsTr("Overview"), qsTr("Processes"), qsTr("CPU & Memory"), qsTr("GPU"), qsTr("Power"),
-        qsTr("Storage"), qsTr("Disk Map"), qsTr("Network"), qsTr("Sensors"), qsTr("System")]
+        qsTr("Storage"), qsTr("Disk Map"), qsTr("Network"), qsTr("Sensors"), qsTr("System"), qsTr("AIO")]
     readonly property int overviewPage: 0
     readonly property int processesPage: 1
     readonly property int cpuPage: 2
@@ -74,17 +74,20 @@ ApplicationWindow {
     readonly property int networkPage: 7
     readonly property int sensorsPage: 8
     readonly property int systemPage: 9
+    readonly property int aioPage: 10
     // Pages whose sample needs --details (mounts, disk models, interface state).
     readonly property bool needsDetails: page === storagePage || page === networkPage
     readonly property var tabs: pageKeys.map((key, index) => ({key: key, title: pageTitles[index], page: index}))
-        .filter(tab => tab.page !== powerPage || hasBattery)
+        .filter(tab => (tab.page !== powerPage || hasBattery) && (tab.page !== aioPage || aioEnabled))
     function pageIndex(key) { return Math.max(0, pageKeys.indexOf(key)) }
 
     // View options, saved in the widget's configuration by main.qml.
     property string startPage: "overview"
     property string processView: "heatmap"
     property string coreView: "bars"
-    property string sensorView: "bars"
+    property string sensorView: "list"
+    property bool aioEnabled: false
+    property string pumpSensorId: ""
     // Temperature sensors the user hid, by display name (a header with nothing connected can read 127 °C).
     property var hiddenSensors: []
     signal optionChanged(string name, var value)
@@ -94,7 +97,8 @@ ApplicationWindow {
     }
     onVisibleChanged: {
         if (visible) {
-            page = hasBattery || pageIndex(startPage) !== powerPage ? pageIndex(startPage) : overviewPage
+            const start = pageIndex(startPage)
+            page = tabs.some(tab => tab.page === start) ? start : overviewPage
             processHeatmap = processView === "heatmap"
         }
     }
@@ -328,6 +332,12 @@ ApplicationWindow {
     }
     readonly property var graphics: snapshot.gpus || []
     property var fans: []
+    readonly property var pumpSensor: fans.find(fan => fan.id === pumpSensorId) || null
+    readonly property var pumpChoices: fans.map(fan => ({
+        id: fan.id,
+        name: (fan.name.endsWith(" · " + fan.channel) ? fan.name : fan.name + " (" + fan.channel + ")")
+            + " · " + monitor.fanSpeed(fan)
+    }))
     readonly property var readableFans: fans.filter(fan => fan.value !== null)
     readonly property var unavailableFans: fans.filter(fan => fan.value === null)
     function sensorHidden(name) { return Array.from(hiddenSensors || []).includes(name) }
@@ -338,6 +348,9 @@ ApplicationWindow {
     }
     function showSensor(name) { setOption("hiddenSensors", Array.from(hiddenSensors || []).filter(item => item !== name)) }
     readonly property var temperatures: shownSensors(snapshot.temperatures)
+    readonly property var cpuTemperature: temperatures.find(sensor => sensor.name === "CPU") || null
+    readonly property var memoryTemperatures: temperatures.filter(sensor => /^(spd5118|jc42) · |^Memory \(DDR\)$/.test(sensor.name))
+    readonly property var networkTemperatures: temperatures.filter(sensor => /^(Wi-Fi$|mt79|iwlwifi|r8169|igc · )/i.test(sensor.name))
     readonly property var filteredTemperatures: {
         const query = sensorQuery.trim().toLowerCase()
         return temperatures.filter(sensor => sensor.name.toLowerCase().includes(query))
@@ -388,10 +401,6 @@ ApplicationWindow {
     function fanSpeed(fan) {
         return fan.value === null ? qsTr("Unavailable") : qsTr("%1 RPM").arg(fan.value.toFixed(0))
     }
-
-    readonly property string fanSummary: !readableFans.length ? ""
-        : readableFans.every(fan => fan.value === 0) ? qsTr("Fans idle")
-        : readableFans.map(fan => fanLabel(fan) + " " + fanSpeed(fan)).join(" · ")
 
     function temperatureColor(sensor) {
         if (!(sensor.limit > 0))
@@ -641,6 +650,61 @@ ApplicationWindow {
             Caption { id: tileNote; visible: tile.note.length > 0; text: tile.note; Layout.fillWidth: true; elide: Text.ElideRight; font.pixelSize: 11 }
             Meter { visible: tile.fraction >= 0; fraction: tile.fraction; fillColor: monitor.loadColor(tile.fraction); Layout.fillWidth: true }
             Item { Layout.fillHeight: true }
+        }
+    }
+
+    component TemperatureCard: Panel {
+        id: thermal
+        property string label
+        property var reading
+        property var limit: null
+        property string limitLabel: qsTr("Hardware limit %1")
+        readonly property color statusColor: limit > 0 && reading != null
+            ? monitor.temperatureColor({value: reading, limit: limit}) : monitor.ink
+        Layout.fillWidth: true
+        Layout.preferredWidth: 1
+        implicitHeight: thermalBody.implicitHeight + 24
+
+        ColumnLayout {
+            id: thermalBody
+            anchors.top: parent.top
+            anchors.left: parent.left
+            anchors.right: parent.right
+            anchors.margins: 12
+            spacing: 5
+            Caption { Layout.fillWidth: true; elide: Text.ElideRight; text: thermal.label }
+            Heading { text: monitor.temperature(thermal.reading); font.pixelSize: 25; color: thermal.statusColor }
+            Meter {
+                Layout.fillWidth: true
+                visible: thermal.limit > 0 && thermal.reading != null
+                fraction: thermal.limit > 0 ? thermal.reading / thermal.limit : 0
+                fillColor: thermal.statusColor
+            }
+            Caption {
+                Layout.fillWidth: true
+                elide: Text.ElideRight
+                text: thermal.limit > 0 ? thermal.limitLabel.arg(monitor.temperature(thermal.limit))
+                    : thermal.reading == null ? qsTr("Reading unavailable") : qsTr("No limit reported")
+            }
+        }
+    }
+
+    component TemperatureGrid: GridLayout {
+        property var readings: []
+        visible: readings.length > 0
+        Layout.fillWidth: true
+        columns: monitor.tileColumns
+        uniformCellWidths: true
+        rowSpacing: 10
+        columnSpacing: 10
+        Repeater {
+            model: readings
+            TemperatureCard {
+                required property var modelData
+                label: modelData.name
+                reading: modelData.value
+                limit: modelData.limit
+            }
         }
     }
 
@@ -999,7 +1063,7 @@ ApplicationWindow {
                     Menu {
                         title: qsTr("Temperatures")
                         Repeater {
-                            model: [{key: "bars", title: qsTr("Bars")}, {key: "list", title: qsTr("List")}]
+                            model: [{key: "bars", title: qsTr("Bars")}, {key: "list", title: qsTr("Cards")}]
                             MenuItem {
                                 required property var modelData
                                 text: modelData.title
@@ -1124,8 +1188,9 @@ ApplicationWindow {
                             label: qsTr("CPU")
                             value: monitor.percent(monitor.cpuLoads.cpu)
                             valueLabel: qsTr("overall")
-                            subtitle: monitor.busiestCore === null ? qsTr("Waiting for CPU samples")
-                                : qsTr("Busiest core %1").arg(monitor.percent(monitor.busiestCore))
+                            subtitle: [monitor.cpuTemperature ? monitor.temperature(monitor.cpuTemperature.value) : "",
+                                monitor.busiestCore === null ? qsTr("Waiting for CPU samples")
+                                    : qsTr("Busiest core %1").arg(monitor.percent(monitor.busiestCore))].filter(Boolean).join(" · ")
                             series: monitor.trends.cpu || []
                             accent: monitor.accent
                             actionLabel: qsTr("Top processes")
@@ -1179,6 +1244,7 @@ ApplicationWindow {
                             subtitle: monitor.batteryProblem !== "" ? qsTr("Readings look frozen")
                                 : [live.watts === undefined || live.watts === null ? ""
                                     : (live.onBattery ? qsTr("Drawing %1 W") : qsTr("%1 W")).arg(live.watts.toFixed(1)),
+                                   live.temperature != null ? monitor.temperature(live.temperature) : "",
                                    monitor.batteryTimeText(live)].filter(Boolean).join(" · ")
                             fraction: live.percentage === undefined || live.percentage === null ? -1 : live.percentage / 100
                             series: monitor.trends.batteryWatts || []
@@ -1218,13 +1284,16 @@ ApplicationWindow {
                             readonly property var sensor: monitor.temperatures[0]
                             label: qsTr("Hottest sensor")
                             value: sensor ? monitor.temperature(sensor.value) : "—"
-                            subtitle: [sensor ? sensor.name : qsTr("No sensors reported"), monitor.fanSummary]
-                                .filter(Boolean).join(" · ")
+                            subtitle: !sensor ? qsTr("No sensors reported") : sensor.limit > 0
+                                ? qsTr("%1 · limit %2").arg(sensor.name).arg(monitor.temperature(sensor.limit)) : sensor.name
+                            valueLabel: monitor.aioEnabled && monitor.pumpSensor ? qsTr("Pump %1").arg(monitor.fanSpeed(monitor.pumpSensor)) : ""
                             series: monitor.trends.temperature || []
                             maxValue: Math.max(100, ...series)
-                            accent: monitor.amber
+                            accent: sensor && sensor.limit > 0 ? monitor.temperatureColor(sensor) : monitor.amber
                             actionLabel: qsTr("Sensors")
+                            secondaryActionLabel: monitor.aioEnabled ? qsTr("AIO") : ""
                             onClicked: monitor.page = monitor.sensorsPage
+                            onSecondaryClicked: monitor.page = monitor.aioPage
                         }
                     }
 
@@ -1512,6 +1581,13 @@ ApplicationWindow {
                         chartHeight: 120
                     }
 
+                    TemperatureCard {
+                        visible: monitor.cpuTemperature !== null
+                        label: qsTr("CPU temperature")
+                        reading: monitor.cpuTemperature?.value
+                        limit: monitor.cpuTemperature?.limit
+                    }
+
                     // Performance and efficiency cores, where the CPU has both: a legend, then the
                     // cores grouped (graphs) or colour-coded (bars).
                     Flow {
@@ -1595,6 +1671,7 @@ ApplicationWindow {
                     }
 
                     SectionTitle { text: qsTr("Memory") }
+                    TemperatureGrid { readings: monitor.memoryTemperatures }
 
                     Panel {
                         implicitHeight: memoryBody.implicitHeight + 24
@@ -1819,6 +1896,21 @@ ApplicationWindow {
                                     }
                                 }
 
+                                RowLayout {
+                                    Layout.fillWidth: true
+                                    visible: adapter.gpu.hotspot !== null || adapter.gpu.memoryTemp !== null
+                                    TemperatureCard {
+                                        visible: adapter.gpu.hotspot !== null
+                                        label: qsTr("GPU hotspot")
+                                        reading: adapter.gpu.hotspot
+                                    }
+                                    TemperatureCard {
+                                        visible: adapter.gpu.memoryTemp !== null
+                                        label: qsTr("Graphics memory temperature")
+                                        reading: adapter.gpu.memoryTemp
+                                    }
+                                }
+
                                 Panel {
                                     visible: adapter.residencyTotal > 0
                                     color: monitor.alternateSurface
@@ -1900,6 +1992,12 @@ ApplicationWindow {
                     Caption {
                         visible: monitor.batteryLive.percentage === undefined
                         text: qsTr("Waiting for battery readings…")
+                    }
+
+                    TemperatureCard {
+                        visible: monitor.batteryLive.temperature != null
+                        label: qsTr("Battery temperature")
+                        reading: monitor.batteryLive.temperature
                     }
 
                     Panel {
@@ -2138,14 +2236,15 @@ ApplicationWindow {
                                         healthPanel.d.spare === undefined || healthPanel.d.spare === null ? null : {
                                             label: qsTr("Spare capacity"), fraction: healthPanel.d.spare / 100,
                                             color: healthPanel.d.spare <= (healthPanel.d.spareThreshold || 0) ? monitor.heatRed : monitor.mint,
-                                            text: qsTr("%1% (minimum %2%)").arg(healthPanel.d.spare).arg(healthPanel.d.spareThreshold)},
-                                        healthPanel.d.temperature === null || healthPanel.d.temperature === undefined ? null : {
-                                            label: qsTr("Temperature"),
-                                            fraction: healthPanel.d.temperature / (healthPanel.d.criticalTemp || 85),
-                                            color: monitor.temperatureColor({value: healthPanel.d.temperature, limit: healthPanel.d.warningTemp || 0}),
-                                            text: monitor.temperature(healthPanel.d.temperature) + (healthPanel.d.warningTemp
-                                                ? qsTr(" (warns at %1)").arg(healthPanel.d.warningTemp.toFixed(0) + " °C") : "")}
+                                            text: qsTr("%1% (minimum %2%)").arg(healthPanel.d.spare).arg(healthPanel.d.spareThreshold)}
                                     ].filter(Boolean)
+                                }
+                                TemperatureCard {
+                                    visible: healthPanel.d.temperature != null
+                                    label: qsTr("Drive temperature")
+                                    reading: healthPanel.d.temperature
+                                    limit: healthPanel.d.warningTemp || healthPanel.d.criticalTemp
+                                    limitLabel: healthPanel.d.warningTemp ? qsTr("Warning threshold %1") : qsTr("Hardware limit %1")
                                 }
                                 GridLayout {
                                     Layout.fillWidth: true
@@ -2259,6 +2358,7 @@ ApplicationWindow {
                     spacing: 10
 
                     Heading { text: qsTr("Network interfaces") }
+                    TemperatureGrid { readings: monitor.networkTemperatures }
                     Caption { visible: !monitor.networkRows.length; text: qsTr("No network interfaces reported") }
                     GridLayout {
                         Layout.fillWidth: true
@@ -2308,7 +2408,7 @@ ApplicationWindow {
                             onTextChanged: monitor.sensorQuery = text
                         }
                         ViewSwitch {
-                            options: [{key: "bars", title: qsTr("Bars")}, {key: "list", title: qsTr("List")}]
+                            options: [{key: "bars", title: qsTr("Bars")}, {key: "list", title: qsTr("Cards")}]
                             current: monitor.sensorView
                             onPicked: key => monitor.setOption("sensorView", key)
                         }
@@ -2350,12 +2450,11 @@ ApplicationWindow {
                         rowSpacing: 10
                         Repeater {
                             model: monitor.filteredTemperatures
-                            StatTile {
+                            TemperatureCard {
                                 required property var modelData
                                 label: modelData.name
-                                value: monitor.temperature(modelData.value)
-                                valueColor: monitor.temperatureColor(modelData)
-                                note: modelData.limit > 0 ? qsTr("limit %1").arg(monitor.temperature(modelData.limit)) : qsTr("no limit reported")
+                                reading: modelData.value
+                                limit: modelData.limit
                                 HoverHandler { cursorShape: Qt.PointingHandCursor }
                                 TapHandler {
                                     acceptedButtons: Qt.LeftButton | Qt.RightButton
@@ -2405,7 +2504,17 @@ ApplicationWindow {
                         wrapMode: Text.Wrap
                     }
 
-                    SectionTitle { id: fanHeading; visible: monitor.fans.length > 0; text: qsTr("Fans") }
+                    RowLayout {
+                        Layout.fillWidth: true
+                        SectionTitle { Layout.fillWidth: true; text: qsTr("Fans") }
+                        Button {
+                            text: monitor.aioEnabled ? qsTr("Open AIO") : qsTr("Set up AIO")
+                            onClicked: {
+                                monitor.setOption("aioEnabled", true)
+                                monitor.page = monitor.aioPage
+                            }
+                        }
+                    }
                     GridLayout {
                         visible: monitor.readableFans.length > 0
                         Layout.fillWidth: true
@@ -2528,6 +2637,61 @@ ApplicationWindow {
                                     text: monitor.gigahertz(cluster.maxMHz) + (cluster.minMHz ? qsTr(" (min %1)").arg(monitor.gigahertz(cluster.minMHz)) : "")}))
                             }
                         }
+                    }
+                }
+            }
+
+            PageScroll {
+                ColumnLayout {
+                    width: parent.width
+                    spacing: 12
+
+                    RowLayout {
+                        Layout.fillWidth: true
+                        Heading { Layout.fillWidth: true; text: qsTr("AIO liquid cooler") }
+                        Button {
+                            text: qsTr("Hide AIO page")
+                            onClicked: {
+                                monitor.page = monitor.sensorsPage
+                                if (monitor.startPage === "aio")
+                                    monitor.setOption("startPage", "sensors")
+                                monitor.setOption("aioEnabled", false)
+                            }
+                        }
+                    }
+                    RowLayout {
+                        Layout.fillWidth: true
+                        StatTile {
+                            Layout.fillWidth: true
+                            label: qsTr("Pump speed")
+                            value: monitor.pumpSensor ? monitor.fanSpeed(monitor.pumpSensor) : "—"
+                            note: monitor.pumpSensor ? monitor.pumpSensor.name
+                                : monitor.pumpSensorId ? qsTr("Saved sensor unavailable") : qsTr("Select a pump sensor below")
+                        }
+                        TemperatureCard {
+                            label: qsTr("CPU temperature")
+                            reading: monitor.cpuTemperature?.value
+                            limit: monitor.cpuTemperature?.limit
+                        }
+                    }
+                    Caption {
+                        Layout.fillWidth: true
+                        wrapMode: Text.Wrap
+                        text: qsTr("Select the RPM sensor for the motherboard header connected to your pump lead. Compare the readings with your UEFI hardware monitor if the channels are unlabeled.")
+                    }
+                    ComboBox {
+                        Layout.fillWidth: true
+                        objectName: "pumpSensorPicker"
+                        Accessible.name: qsTr("Pump RPM sensor")
+                        textRole: "name"
+                        valueRole: "id"
+                        model: [{id: "", name: qsTr("Select a pump sensor")}].concat(monitor.pumpChoices)
+                        currentIndex: Math.max(0, indexOfValue(monitor.pumpSensorId))
+                        onActivated: index => monitor.setOption("pumpSensorId", valueAt(index))
+                    }
+                    Caption {
+                        visible: !monitor.pumpChoices.length
+                        text: qsTr("No RPM sensors reported.")
                     }
                 }
             }

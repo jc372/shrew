@@ -210,11 +210,16 @@ def hardware():
 def fan_speeds():
     fans = []
     for chip in sorted(SYS.glob("class/hwmon/hwmon*")):
+        chip_name = read(chip / "name") or chip.name
+        # hwmon indices can change between boots. Use the underlying device path.
+        device = (chip / "device").resolve() if (chip / "device").exists() else chip.resolve().parent
         for sensor in sorted(chip.glob("fan*_input")):
             channel = sensor.name.removesuffix("_input")
             label = read(chip / (channel + "_label")) or channel
-            fans.append({"name": (read(chip / "name") or chip.name) + " · " + label,
-                         "value": numeric(sensor)})
+            value = numeric(sensor)
+            fans.append({"id": f"{device}:{chip_name}:{channel}",
+                         "channel": channel, "name": chip_name + " · " + label,
+                         "value": value if value is not None and value >= 0 else None})
     return fans
 
 

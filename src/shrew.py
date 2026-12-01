@@ -28,7 +28,7 @@ class Dashboard:
         self.js_window = engine.newQObject(window)
         self.settings = QSettings('jc372', 'Shrew Standalone')
         self.jobs = {}
-        for key in ('startPage', 'processView', 'coreView', 'sensorView', 'hiddenSensors', 'refreshMs'):
+        for key in ('startPage', 'processView', 'coreView', 'sensorView', 'hiddenSensors', 'refreshMs', 'aioEnabled', 'pumpSensorId'):
             saved = self.settings.value(key)
             if saved is not None:
                 try:
@@ -136,14 +136,23 @@ class Dashboard:
 
     def sensors(self):
         if not self.window.property('paused'):
-            self.run('fans', ['--fans'], lambda data: self.set('fans', data))
+            self.fans()
             self.battery()
+
+    def fans(self):
+        def receive(data):
+            if not self.window.property('paused'):
+                self.set('fans', data)
+
+        self.run('fans', ['--fans'], receive, failure=lambda: receive([]))
 
     def set_interval(self):
         self.live_timer.setInterval(self.window.property('refreshMs'))
 
     def page_changed(self):
         self.sample()
+        if self.window.property('page') == self.window.property('aioPage') and not self.window.property('paused'):
+            self.fans()
         if self.window.property('page') == self.window.property('storagePage'):
             self.run('smart', ['--smart'], lambda data: self.set('smart', data))
 
