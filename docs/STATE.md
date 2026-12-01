@@ -1,6 +1,6 @@
 # State
 
-As of: 2026-11-29
+As of: 2026-11-30
 
 ## Working
 
@@ -21,7 +21,9 @@ As of: 2026-11-29
   provides Python, PySide6, and Qt Quick.
 - The [Flatpak preview](flatpak.md) built from the Flathub Freedesktop 26.08
   runtime, installed as a user Flatpak, and rendered under GNOME Wayland on
-  ARM64. No store submission was made.
+  Fedora ARM64 and KDE Plasma Wayland on CachyOS x86-64. The x86-64 build
+  bundles the GSSAPI library required by its Qt wheel. No store submission
+  was made.
 
 ## Known problems
 
