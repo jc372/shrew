@@ -55,18 +55,9 @@ Keep the extracted `bin/` and `share/` directories together.
 
 ### Flatpak preview
 
-Download the [0.1.0 x86-64 Flatpak bundle](https://github.com/jc372/shrew/releases/download/v0.1.0-flatpak-preview/shrew-0.1.0-preview-x86_64.flatpak)
-and its [SHA256SUMS](https://github.com/jc372/shrew/releases/download/v0.1.0-flatpak-preview/SHA256SUMS)
-into a separate folder. With Flathub configured, verify and install the bundle:
-
-```sh
-sha256sum -c SHA256SUMS
-flatpak install --user ./shrew-0.1.0-preview-x86_64.flatpak
-flatpak run io.github.jc372.shrew
-```
-
-The sandbox limits host process, network, and filesystem readings. See the
-[Flatpak test results](https://github.com/jc372/shrew/blob/flatpak-preview/docs/flatpak.md).
+The downloadable bundle is on hold while its bundled dependencies are reviewed.
+See the [Flatpak build instructions and test results](https://github.com/jc372/shrew/blob/flatpak-preview/docs/flatpak.md).
+The sandbox limits host process, network, and filesystem readings.
 
 ### Install from source
 
