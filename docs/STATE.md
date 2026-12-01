@@ -23,13 +23,11 @@ As of: 2026-11-28
 ## Known problems
 
 - Host process, GPU, disk, and sensor readings are hardware- and
-  permissions-dependent. They have not been validated through a Flatpak
-  sandbox.
+  permissions-dependent.
 
 ## Next
 
 - Choose the first public store or distribution channel and verify installation
-  on a clean system for that channel. For Flathub, test host telemetry access
-  and validate the sandbox permissions before submission.
+  on a clean system for that channel.
 - Attach the development archive to a release once the repository is ready
   for public distribution. Add the public screenshot URL to AppStream then.
