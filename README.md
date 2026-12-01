@@ -10,7 +10,13 @@ Shrew started as a dashboard in [Widgets](https://github.com/jc372/widgets).
 The standalone app has its own launcher, settings, and package. Widgets still
 ships its Plasma widget and GNOME extension.
 
-## Run and install
+## Downloads
+
+See the [download and install table](https://github.com/jc372/shrew/blob/release/0.1.1/README.md#downloads)
+for the Shrew 0.1.1 Arch, Debian, Fedora, and portable packages, their checksums,
+and the separate x86-64 Flatpak preview.
+
+## Run and install from source
 
 You need Python 3.11 or newer, PySide6 with Qt Quick Controls and SVG support,
 and GNU coreutils. Use the Qt Wayland plugin on Wayland. On Fedora, the Qt
