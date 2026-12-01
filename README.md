@@ -53,12 +53,6 @@ tar -xzf shrew-0.1.1.tar.gz
 
 Keep the extracted `bin/` and `share/` directories together.
 
-### Flatpak preview
-
-The downloadable bundle is on hold while its bundled dependencies are reviewed.
-See the [Flatpak build instructions and test results](https://github.com/jc372/shrew/blob/flatpak-preview/docs/flatpak.md).
-The sandbox limits host process, network, and filesystem readings.
-
 ### Install from source
 
 Run from a checkout with `python3 src/shrew.py`, or use CMake to install it
