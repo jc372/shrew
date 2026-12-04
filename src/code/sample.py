@@ -1,13 +1,16 @@
 """Read Linux counters without retaining state or requiring elevated access."""
 
 import csv
+import ctypes
 import errno
+import fcntl
 import json
 import math
 import os
 import pwd
 import re
 import shutil
+import struct
 import subprocess
 import time
 from functools import lru_cache
@@ -255,6 +258,45 @@ def clock_residency(devfreq):
     return sorted(rows)
 
 
+def xe_vram(device):
+    """Device-local memory (used, total) in bytes from the Intel xe driver's memory-region query.
+
+    xe exposes no VRAM files in sysfs; the DRM_XE_DEVICE_QUERY ioctl on the render node is
+    available to any user who can open it."""
+    node = next(iter(sorted(device.glob("drm/renderD*"))), None)
+    if not node:
+        return None, None
+    # DRM_IOWR(DRM_COMMAND_BASE + DRM_XE_DEVICE_QUERY, struct drm_xe_device_query), 40 bytes.
+    request = 0xC0000000 | (40 << 16) | (ord("d") << 8) | 0x40
+    query_mem_regions, region_size, vram_class = 1, 88, 1
+    try:
+        fd = os.open(Path("/dev/dri") / node.name, os.O_RDWR | os.O_CLOEXEC)
+    except OSError:
+        return None, None
+    try:
+        header = bytearray(struct.pack("QIIQQQ", 0, query_mem_regions, 0, 0, 0, 0))
+        fcntl.ioctl(fd, request, header)
+        size = struct.unpack_from("QII", header)[2]
+        if size < 8:
+            return None, None
+        buffer = ctypes.create_string_buffer(size)
+        header = bytearray(struct.pack("QIIQQQ", 0, query_mem_regions, size, ctypes.addressof(buffer), 0, 0))
+        fcntl.ioctl(fd, request, header)
+    except OSError:
+        return None, None
+    finally:
+        os.close(fd)
+
+    used = total = 0
+    count = struct.unpack_from("I", buffer, 0)[0]
+    for index in range(min(count, (size - 8) // region_size)):
+        kind, _instance, _page, region_total, region_used = struct.unpack_from("HHIQQ", buffer, 8 + region_size * index)
+        if kind == vram_class:
+            used += region_used
+            total += region_total
+    return (used, total) if total else (None, None)
+
+
 def linux_gpu(node, device, adreno_temperatures):
     address = device.name
     driver = (device / "driver").resolve().name if (device / "driver").exists() else ""
@@ -300,6 +342,11 @@ def linux_gpu(node, device, adreno_temperatures):
         model = next((item.removeprefix("qcom,") for item in compatible if item.startswith("qcom,adreno")), "")
         vendor = "Qualcomm"
 
+    vram_used = numeric(device / "mem_info_vram_used")
+    vram_total = numeric(device / "mem_info_vram_total")
+    if driver == "xe" and vram_total is None:
+        vram_used, vram_total = xe_vram(device)
+
     identity = ((read(device / "vendor").removeprefix("0x") + ":")
                 + read(device / "device").removeprefix("0x")) if pci_address(address) else ""
     return gpu_record(model or (vendor + " GPU" if vendor else driver or address), address, driver,
@@ -308,7 +355,7 @@ def linux_gpu(node, device, adreno_temperatures):
                                         clock_state(device / "pp_dpm_sclk")),
                       maxClock=first_known(max_clock, max(gt_max, default=None)),
                       memoryClock=first_known(telemetry("freq2_input", 1000000), clock_state(device / "pp_dpm_mclk")),
-                      memory=numeric(device / "mem_info_vram_used"), total=numeric(device / "mem_info_vram_total"),
+                      memory=vram_used, total=vram_total,
                       temp=first_known(temps.get("edge"), temps.get("gpu"), temps.get("temp1"),
                                        max(adreno_temperatures, default=None) if vendor == "Qualcomm" else None),
                       hotspot=temps.get("junction"), memoryTemp=temps.get("mem"),
