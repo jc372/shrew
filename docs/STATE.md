@@ -37,7 +37,9 @@ App-menu launch and ARM64 native package installation remain unverified for
   Plasma widget merge on `release/0.1.1`. It adds seven themes, live scenes, the running
   shrew, a side menu, and the Customize page. Checked offscreen on ARM64 with Vulkan and
   software rendering. Motion costs about 7-8% of one core, against 3-4% held still.
-  Not yet tried in a live desktop session or on other machines.
+  Installed for the user on the ARM64 Zenbook and opened from its desktop entry under Plasma Wayland.
+  Not yet tried on other machines.
+- The bundled Plasma widget was reverted on `release/0.1.1` (`fb458dc`). The Widgets repo dropped its Shrew widget too.
 - The first public release has a portable archive and native Arch, Fedora,
   and Debian packages. The packages use the distro's Python, PySide6,
   and Qt Quick. The portable archive uses the installed dependencies.
