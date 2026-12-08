@@ -108,9 +108,31 @@ def main():
             assert ping_reply('no answer yet for icmp_seq=8') == (8, None)
             assert ping_reply('From 10.0.0.2 icmp_seq=9 Destination Host Unreachable') == (9, None)
             assert ping_reply('PING 1.1.1.1 (1.1.1.1) 56(84) bytes of data.') is None
-            for key, spent in (('1:1', 10), ('1:2', None), ('1:3', 14), ('1:2', 900)):
+            for key, spent in ((1, 10), (2, None), (3, 14), (2, 900)):
                 dashboard.call('acceptPing', key, spent)
             assert dashboard.js_window.property('pingTimes').toVariant() == [10, 900, 14]
+
+            # A run is capped, and nothing pings until asked.
+            tool = Path(test_dir) / 'ping'
+            tool.write_text('#!/bin/sh\nprintf "%s\\n" "$*" >> "$0.log"\necho "64 bytes from x: icmp_seq=1 ttl=1 time=5 ms"\n')
+            tool.chmod(0o755)
+            path, os.environ['PATH'] = os.environ['PATH'], f'{test_dir}:{os.environ["PATH"]}'
+            dashboard.call('setOption', 'pingTarget', 'cloudflare')
+            assert dashboard.ping is None and window.property('pingCount') == 10
+            dashboard.call('setOption', 'pingCount', 30)
+            dashboard.call('startPing')
+            assert window.property('pingRunning')
+            wait_until(lambda: not window.property('pingRunning'))
+            os.environ['PATH'] = path
+            assert Path(test_dir, 'ping.log').read_text() == '-n -O -i 1 -W 2 -c 30 1.1.1.1\n'
+            pings = dashboard.js_window.property('pings').toVariant()
+            assert len(pings) == 30 and [ping['ms'] for ping in pings[:2]] == [5, None]
+
+            # Two processes of one app are added together; connections opened since the last sample count from zero.
+            first = {'networkApps': [{'pid': 1, 'name': 'web', 'sockets': {'a': 100}}, {'pid': 2, 'name': 'web', 'sockets': {'b': 0}}]}
+            second = {'networkApps': [{'pid': 1, 'name': 'web', 'sockets': {'a': 300, 'c': 50}}, {'pid': 2, 'name': 'web', 'sockets': {'b': 50}}]}
+            dashboard.call('noteApps', second, first, 2)
+            assert dashboard.js_window.property('networkApps').toVariant() == [{'name': 'web', 'rate': 150, 'connections': 3}]
 
             # Heat slowdowns show at once and stay readable for ten seconds.
             for moment, active, spent, expected in ((100, [], 0, []), (102, ['GPU'], 0, ['GPU']), (104, [], 1000, ['CPU']),
@@ -133,6 +155,7 @@ def main():
                 assert restored_window.property('page') == restored_window.property('aioPage')
                 assert restored_window.property('pumpSensorId') == 'b'
                 assert restored_window.property('motion') == 'off'
+                assert restored_window.property('pingCount') == 30 and restored.ping is None  # remembered, not restarted
                 assert [restored_window.property(key) for key in ('sortKey', 'descending', 'heatmapMetric', 'batteryHours')] \
                     == ['disk', False, 'rss', 6]
             finally:

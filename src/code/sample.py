@@ -89,6 +89,14 @@ def app_sockets(text):
     return apps
 
 
+def network_apps():
+    """Your apps with open connections, for the Network page. None without `ss`."""
+    if not shutil.which("ss"):
+        return None
+    return [{"pid": pid, "name": read(PROC / str(pid) / "comm"), "sockets": sockets}
+            for pid, sockets in app_sockets(command_line("ss", "-tinpHO")).items()]
+
+
 def processes(gpu=False):
     rows = []
     clients = set()
@@ -664,7 +672,7 @@ def wifi_link(text):
             "width": find(r"tx bitrate:.* (\d+)MHz"), "receive": find(r"rx bitrate: ([\d.]+)"), "send": find(r"tx bitrate: ([\d.]+)")}
 
 
-def sample(details, quick, graphics, process_graphics=False):
+def sample(details, quick, graphics, process_graphics=False, apps=False):
     cpu = {}
     for line in read(PROC / "stat").splitlines():
         key, *values = line.split()
@@ -737,6 +745,7 @@ def sample(details, quick, graphics, process_graphics=False):
         "pressure": pressure, "processes": [] if quick else processes(process_graphics),
         "mounts": storage() if details else [], "temperatures": temperatures, "temperatureAlerts": temperature_alerts,
         "gpus": gpus, "power": power, "slowdown": slowdowns(gpus),
+        "networkApps": network_apps() if apps else None,
     }
 
 
@@ -1006,7 +1015,8 @@ if __name__ == "__main__":
         from history import drive_log
         result = drive_log()
     else:
-        result = sample("--details" in sys.argv, "--quick" in sys.argv, "--graphics" in sys.argv, "--process-gpu" in sys.argv)
+        result = sample("--details" in sys.argv, "--quick" in sys.argv, "--graphics" in sys.argv, "--process-gpu" in sys.argv,
+                        "--apps" in sys.argv)
         if "--track" in sys.argv:
             from history import observe
             result["history"] = observe(result)

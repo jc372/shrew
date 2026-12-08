@@ -509,15 +509,38 @@ ApplicationWindow {
     function frameRate(value) { return value === null || value === undefined ? "—" : value.toFixed(0) + " FPS" }
     function milliseconds(value) { return value === null || value === undefined ? "—" : value.toFixed(value < 10 ? 1 : 0) + " ms" }
 
+    // Your apps with open connections, busiest first. Processes of the same app are added together.
+    property var networkApps: []
+    function noteApps(next, old, seconds) {
+        if (!next.networkApps)
+            return
+        const before = new Map((old && old.networkApps || []).map(app => [app.pid, app])), apps = {}
+        for (const app of next.networkApps) {
+            const row = apps[app.name] = apps[app.name] || {name: app.name, rate: null, connections: 0}
+            const earlier = before.get(app.pid)
+            row.connections += Object.keys(app.sockets).length
+            if (old && old.networkApps && seconds > 0)
+                row.rate += Object.keys(app.sockets).reduce((sum, key) =>
+                    // An app's first connection may be older than its first sample, so start from its next one.
+                    sum + (earlier ? Math.max(0, app.sockets[key] - (earlier.sockets[key] || 0)) : 0), 0) / seconds
+        }
+        networkApps = Object.values(apps).sort((a, b) => b.rate - a.rate || b.connections - a.connections || a.name.localeCompare(b.name))
+    }
+
     // Ping, off until a target is picked. shrew.py runs it and reports each packet; ms is null when it got lost.
     property string pingTarget: "off"    // off, router, cloudflare, google
-    property bool pingMissing: false
+    property int pingCount: 10
+    readonly property var pingCounts: [10, 30, 60]
+    property bool pingRunning: false
+    property string pingProblem: ""      // missing, offline
+    signal startPing()
+    signal stopPing()
     property var pings: []
     readonly property var pingTimes: pings.filter(ping => ping.ms !== null).map(ping => ping.ms)
     readonly property var lastPing: pings.length ? pings[pings.length - 1] : null
     readonly property var pingJitter: pingTimes.length < 2 ? null
         : pingTimes.slice(1).reduce((sum, value, index) => sum + Math.abs(value - pingTimes[index]), 0) / (pingTimes.length - 1)
-    function clearPings() { pings = [] }
+    function clearPings() { pings = []; pingProblem = "" }
     function acceptPing(key, ms) {
         const late = pings.findIndex(ping => ping.key === key)   // a reply after "no answer yet"
         pings = late < 0 ? pings.concat({key: key, ms: ms}).slice(-60) : pings.map((ping, index) => index === late ? {key: key, ms: ms} : ping)
@@ -652,6 +675,7 @@ ApplicationWindow {
             return row
         })
         noteSlowdown(next, old)
+        noteApps(next, old, seconds)
         networkRows = ioRows(next.net, old && old.net, seconds)
         diskRows = ioRows(next.disks, old && old.disks, seconds)
         cpuLoads = loads
@@ -2977,19 +3001,100 @@ ApplicationWindow {
                     width: parent.width
                     spacing: 10
 
-                    Choice {
-                        label: qsTr("Ping")
-                        options: [{key: "off", title: qsTr("Off")}, {key: "router", title: qsTr("My router")},
-                            {key: "cloudflare", title: "Cloudflare"}, {key: "google", title: "Google"}]
-                        current: monitor.pingTarget
-                        onPicked: key => monitor.setOption("pingTarget", key)
-                        note: monitor.pingMissing ? qsTr("The ping command isn't installed.")
-                            : monitor.pingTarget === "off" ? qsTr("See lag, jitter and lost packets. Shrew sends one small packet a second to the place you pick.")
-                            : qsTr("One packet a second, also while Shrew is minimized. If your router is slow too, the problem is at home, not your provider.")
+                    SectionTitle { text: qsTr("Apps using the network") }
+                    Panel {
+                        implicitHeight: appList.implicitHeight + 24
+                        ColumnLayout {
+                            id: appList
+                            anchors.left: parent.left
+                            anchors.right: parent.right
+                            anchors.top: parent.top
+                            anchors.margins: 12
+                            spacing: 7
+                            Repeater {
+                                model: monitor.networkApps.slice(0, 8)
+                                RowLayout {
+                                    required property var modelData
+                                    Layout.fillWidth: true
+                                    spacing: 12
+                                    Label { text: modelData.name; color: monitor.ink; textFormat: Text.PlainText; elide: Text.ElideRight; Layout.preferredWidth: 170 }
+                                    Meter {
+                                        Layout.fillWidth: true
+                                        fraction: (modelData.rate || 0) / Math.max(1, monitor.networkApps[0].rate || 0)
+                                        fillColor: monitor.mint
+                                    }
+                                    Label { text: monitor.rate(modelData.rate); color: monitor.ink; horizontalAlignment: Text.AlignRight; Layout.preferredWidth: 90 }
+                                    Caption { text: modelData.connections === 1 ? qsTr("1 connection") : qsTr("%1 connections").arg(modelData.connections); horizontalAlignment: Text.AlignRight; Layout.preferredWidth: 96 }
+                                }
+                            }
+                            Caption {
+                                Layout.fillWidth: true
+                                wrapMode: Text.Wrap
+                                text: monitor.snapshot.networkApps === null && !monitor.networkApps.length ? qsTr("Reading connections… This needs the ss command (iproute2).")
+                                    : !monitor.networkApps.length ? qsTr("None of your apps has a connection open.")
+                                    : qsTr("Download and upload together, for your own apps. Counts TCP only, so some video and game traffic is missing.")
+                            }
+                        }
+                    }
+                    SectionTitle { text: qsTr("Connection quality") }
+                    Panel {
+                        implicitHeight: pingBody.implicitHeight + 28
+                        ColumnLayout {
+                            id: pingBody
+                            anchors.left: parent.left
+                            anchors.right: parent.right
+                            anchors.top: parent.top
+                            anchors.margins: 14
+                            spacing: 8
+                            Heading { text: qsTr("Ping"); size: 16 }
+                            Flow {
+                                Layout.fillWidth: true
+                                spacing: 8
+                                Repeater {
+                                    model: [{key: "off", title: qsTr("Off")}, {key: "router", title: qsTr("My router")},
+                                        {key: "cloudflare", title: "Cloudflare"}, {key: "google", title: "Google"}]
+                                    ActionButton {
+                                        required property var modelData
+                                        text: modelData.title
+                                        selected: monitor.pingTarget === modelData.key
+                                        Accessible.checked: selected
+                                        onClicked: {
+                                            if (!selected) {
+                                                monitor.setOption("pingTarget", modelData.key)
+                                                monitor.startPing()
+                                            }
+                                        }
+                                    }
+                                }
+                                Picker {
+                                    objectName: "pingCountPicker"
+                                    width: 120
+                                    visible: monitor.pingTarget !== "off"
+                                    enabled: !monitor.pingRunning
+                                    Accessible.name: qsTr("Number of pings")
+                                    model: monitor.pingCounts.map(count => qsTr("%1 pings").arg(count))
+                                    currentIndex: Math.max(0, monitor.pingCounts.indexOf(monitor.pingCount))
+                                    onActivated: index => monitor.setOption("pingCount", monitor.pingCounts[index])
+                                }
+                                ActionButton {
+                                    visible: monitor.pingTarget !== "off"
+                                    text: monitor.pingRunning ? qsTr("Stop") : monitor.pings.length ? qsTr("Restart") : qsTr("Start")
+                                    onClicked: monitor.pingRunning ? monitor.stopPing() : monitor.startPing()
+                                }
+                            }
+                            Caption {
+                                Layout.fillWidth: true
+                                wrapMode: Text.Wrap
+                                text: monitor.pingProblem === "missing" ? qsTr("The ping command isn't installed.")
+                                    : monitor.pingProblem === "offline" ? qsTr("Couldn't send a ping. Check that you're connected.")
+                                    : monitor.pingTarget === "off" ? qsTr("Check for lag, jitter and lost packets.")
+                                    : qsTr("One packet a second, then it stops by itself so nobody blocks you. If your router is slow too, the problem is at home, not your provider.")
+                            }
+                        }
                     }
                     ChartBox {
-                        visible: monitor.pingTarget !== "off"
-                        label: qsTr("Last 60 pings")
+                        visible: monitor.pings.length > 0 || monitor.pingRunning
+                        label: monitor.pingRunning ? qsTr("Ping %1 of %2").arg(monitor.pings.length).arg(monitor.pingCount) : qsTr("Ping results")
                         value: !monitor.lastPing ? "—" : monitor.lastPing.ms === null ? qsTr("no reply") : monitor.milliseconds(monitor.lastPing.ms)
                         format: monitor.milliseconds
                         series: monitor.pingTimes

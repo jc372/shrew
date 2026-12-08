@@ -38,7 +38,7 @@ except ModuleNotFoundError:
 OPTIONS = (
     'startPage', 'lastPage', 'processView', 'coreView', 'sensorView', 'hiddenSensors', 'refreshMs', 'aioEnabled', 'pumpSensorId',
     'theme', 'wallpaper', 'wallpaperPicture', 'outfit', 'motion', 'sortKey', 'descending', 'heatmapMetric', 'batteryHours',
-    'pingTarget',
+    'pingTarget', 'pingCount',
 )
 REST_AFTER_MS = 4000
 CPU_BUDGET = 0.06  # of one core, for the window and its collectors
@@ -121,11 +121,8 @@ class Dashboard(QObject):
         self.rest_timer.timeout.connect(self.rest)
         window.installEventFilter(self)
         self.ping = None
-        self.ping_run = self.ping_lost = 0
-        self.ping_timer = QTimer(window, singleShot=True, interval=5000)
-        self.ping_timer.timeout.connect(self.start_ping)
-        window.pingTargetChanged.connect(self.change_ping)
-        self.start_ping()
+        window.startPing.connect(self.start_ping)
+        window.stopPing.connect(self.stop_ping)
         self.cpu_used = None
         self.stopped_checks = 0
         self.budget_timer = QTimer(window, interval=5000)
@@ -253,6 +250,8 @@ class Dashboard(QObject):
         resting = self.window.property('resting')
         if not resting and self.window.property('needsDetails'):
             args.append('--details')
+        if not resting and self.window.property('page') == self.window.property('networkPage'):
+            args.append('--apps')
         # Listing every process is the most expensive reading, so only the page that shows them asks.
         if not resting and self.window.property('page') == self.window.property('processesPage'):
             args.append('--process-gpu')
@@ -308,58 +307,63 @@ class Dashboard(QObject):
 
         self.run('fans', ['--fans'], receive, failure=lambda: receive([]))
 
-    def change_ping(self):
-        self.call('clearPings')
-        self.start_ping()
-
     def stop_ping(self):
-        self.ping_timer.stop()
         process, self.ping = self.ping, None
+        self.window.setProperty('pingRunning', False)
         if process:
             process.kill()
             process.waitForFinished(300)
             process.deleteLater()
 
     def start_ping(self):
-        """One ping a second, only while the user has picked a target. It keeps going while minimized, for games."""
+        """A short run the user asked for, one packet a second. Never repeats by itself: servers block endless pings."""
         self.stop_ping()
+        self.call('clearPings')
         target = self.window.property('pingTarget')
+        if target == 'off':
+            return
         host = router() if target == 'router' else {'cloudflare': '1.1.1.1', 'google': '8.8.8.8'}.get(target)
-        if host is None or self.window.property('paused'):
-            return
-        self.ping_run += 1
-        self.ping_lost = 0
         if not host:
-            self.call('acceptPing', f'{self.ping_run}:none', None)
-            self.ping_timer.start()
+            self.set('pingProblem', 'offline')
             return
+        count = self.window.property('pingCount')
+        count = count if count in (10, 30, 60) else 10
         process = self.ping = QProcess(self.window)
         environment = QProcessEnvironment.systemEnvironment()
         environment.insert('LC_ALL', 'C')
         process.setProcessEnvironment(environment)
+        seen = set()
 
         def receive():
             while self.ping is process and process.canReadLine():
                 reply = ping_reply(bytes(process.readLine()).decode(errors='replace'))
                 if reply:
-                    self.call('acceptPing', f'{self.ping_run}:{reply[0]}', reply[1])
-                    self.ping_lost = self.ping_lost + 1 if reply[1] is None else 0
-            if self.ping_lost >= 10 and not self.ping_timer.isActive():
-                self.ping_timer.start()  # the network may have changed: look the router up again
+                    seen.add(reply[0])
+                    self.call('acceptPing', *reply)
 
-        def ended(*_):
-            if self.ping is process:
-                self.call('acceptPing', f'{self.ping_run}:end', None)
-                self.ping_timer.start()
+        def ended(code, _status):
+            if self.ping is not process:
+                return
+            receive()
+            if code > 1 and not seen:
+                self.set('pingProblem', 'offline')
+            elif code <= 1:
+                for number in sorted(set(range(1, count + 1)) - seen):  # ping doesn't report a lost last packet
+                    self.call('acceptPing', number, None)
+            self.ping = None
+            self.window.setProperty('pingRunning', False)
+            process.deleteLater()
 
         def failed(error):
             if self.ping is process and error == QProcess.ProcessError.FailedToStart:
-                self.set('pingMissing', True)
+                self.set('pingProblem', 'missing')
+                self.stop_ping()
 
         process.readyReadStandardOutput.connect(receive)
         process.finished.connect(ended)
         process.errorOccurred.connect(failed)
-        process.start('ping', ['-n', '-O', '-i', '1', host])
+        self.window.setProperty('pingRunning', True)
+        process.start('ping', ['-n', '-O', '-i', '1', '-W', '2', '-c', str(count), host])
 
     def set_interval(self):
         self.live_timer.setInterval(self.window.property('refreshMs'))
@@ -375,7 +379,8 @@ class Dashboard(QObject):
 
     def pause_changed(self):
         self.call('resetBaseline')
-        self.start_ping()
+        if self.window.property('paused'):
+            self.stop_ping()
         self.sample()
         self.sensors()
 
