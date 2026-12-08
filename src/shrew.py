@@ -41,7 +41,7 @@ OPTIONS = (
     'pingTarget', 'pingCount',
 )
 REST_AFTER_MS = 4000
-CPU_BUDGET = 0.06  # of one core, for the window and its collectors
+CPU_BUDGET = 0.06  # of one core, for the window. Collectors follow the refresh setting, so they don't count.
 
 
 def router():
@@ -123,6 +123,11 @@ class Dashboard(QObject):
         self.ping = None
         window.startPing.connect(self.start_ping)
         window.stopPing.connect(self.stop_ping)
+        self.loads = []
+        self.cpu_times = None
+        self.pulse_timer = QTimer(window, interval=1000)
+        self.pulse_timer.timeout.connect(self.pulse)
+        self.pulse_timer.start()
         self.cpu_used = None
         self.stopped_checks = 0
         self.budget_timer = QTimer(window, interval=5000)
@@ -163,9 +168,28 @@ class Dashboard(QObject):
         self.set_interval()
         self.refresh_dashboard()
 
+    def pulse(self):
+        """Read the CPU load that drives the animation, apart from the refresh setting."""
+        if not self.window.isVisible() or self.window.property('resting') or self.window.property('paused'):
+            self.cpu_times = None
+            self.loads.clear()
+            return
+        with open('/proc/stat') as stat:
+            ticks = [int(value) for value in stat.readline().split()[1:9]]
+        times = sum(ticks), ticks[3] + ticks[4]  # all, idle
+        if self.cpu_times and times[0] > self.cpu_times[0]:
+            idle = (times[1] - self.cpu_times[1]) / (times[0] - self.cpu_times[0])
+            self.feel(100 * min(1, max(0, 1 - idle)))
+        self.cpu_times = times
+
+    def feel(self, load):
+        self.loads = [*self.loads[-5:], load]
+        self.window.setProperty('cpuNow', sum(self.loads[-3:]) / len(self.loads[-3:]))
+        self.window.setProperty('sustainedCpu', sum(self.loads) / 6 if len(self.loads) == 6 else 0)
+
     def keep_budget(self):
-        """Slow the animation down when Shrew itself uses too much CPU, and speed it up again when there's room."""
-        used = sum(os.times()[:4])
+        """Slow the animation down when the window uses too much CPU, and speed it up again when there's room."""
+        used = sum(os.times()[:2])
         now = monotonic()
         strain = self.window.property('strain')
         if strain == 4:  # stopped: try again after a minute
@@ -385,6 +409,7 @@ class Dashboard(QObject):
         self.live_timer.stop()
         self.sensor_timer.stop()
         self.budget_timer.stop()
+        self.pulse_timer.stop()
         self.rest_timer.stop()
         if self.size_timer.isActive():
             self.size_timer.stop()

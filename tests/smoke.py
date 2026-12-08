@@ -96,10 +96,22 @@ def main():
             QTest.qWait(300)
             assert not window.property('moving') and window.property('sceneClock') == clock
 
-            # A busy CPU has to last three samples to start the rage. These readings are fake.
+            # The shrew has its own CPU reading: the 5-second refresh here doesn't hold it up.
+            dashboard.pulse_timer.stop()
+            dashboard.cpu_times, dashboard.loads = None, []
+            window.setProperty('paused', False)
+            window.setProperty('cpuNow', -1)
+            dashboard.pulse()
+            QTest.qWait(200)
+            dashboard.pulse()
+            assert 0 <= window.property('cpuNow') <= 100
+
+            # A busy CPU has to last six seconds to start the rage. These readings are fake.
             window.setProperty('paused', True)
-            for load, raging in (([95, 10, 95], False), ([95, 90, 95], True), ([70, 70, 70], True), ([20, 20, 20], False)):
-                dashboard.set('trends', {'cpu': load})
+            dashboard.loads = []
+            for load, raging in (([95] * 5, False), ([10] * 6, False), ([95, 90] * 3, True), ([70] * 6, True), ([20] * 6, False)):
+                for value in load:
+                    dashboard.feel(value)
                 assert window.property('raging') == raging, load
 
             # Ping parsing and a late reply, without sending anything.

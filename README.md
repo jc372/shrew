@@ -23,7 +23,8 @@ when a sensor reaches its limit. Mix any background with any theme, or drag your
 own picture onto the window. When the CPU stays busy, the scene turns red and the
 shrew rages until things calm down.
 
-Animations slow down on battery and back off if Shrew itself uses too much CPU.
+Animations don't depend on the refresh setting. They slow down on battery and back off
+if Shrew's window uses too much CPU.
 Turn them off with **Customize → Moving animations**.
 
 ## Records and freeze log

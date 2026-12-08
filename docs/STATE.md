@@ -40,14 +40,14 @@ App-menu launch and ARM64 native package installation remain unverified for
 - Branch `themes` (merged to `main` 2026-12-08) started from `6e408b9`, the newest app code before the
   Plasma widget merge on `release/0.1.1`. It added seven themes, live scenes, the running
   shrew, a side menu, and the Customize page. Checked offscreen on ARM64 with Vulkan and
-  software rendering. `keep_budget` holds Shrew to about 6% of one core.
+  software rendering. `keep_budget` holds the window to about 6% of one core.
   Installed for the user on the ARM64 Zenbook and opened from its desktop entry under Plasma Wayland.
   Not yet tried on other machines.
 - Records, drive response time and the freeze log use `history.py`. Live state is in `$XDG_RUNTIME_DIR/shrew`,
   saved history in `~/.local/state/shrew/history.json`.
 - Minimized or fully hidden, Shrew drops its open page and scenes and samples every 5 s. The tray no longer keeps
   a Shrew process running. Measured 2026-12-08 on the A16: 180 MB open (was 288), 170 MB minimized, none for the tray.
-- When CPU use averages 80% over three samples, scenes turn red and the shrew rages until it drops below 65%.
+- When CPU use averages 80% over six seconds, scenes turn red and the shrew rages until it drops below 65%.
 - Customize has one "Moving animations" switch, on by default.
 - Ping, Wi-Fi signal and per-app TCP use were added 2026-12-08 and checked live on the A16. The heat alert has not been
   checked on a computer that is really throttling, including Intel `xe`/`i915` and NVIDIA.

@@ -41,13 +41,15 @@ ApplicationWindow {
         setOption("theme", Themes.themes[(index + 1) % Themes.themes.length].key)
     }
 
-    // One clock moves the scene and the shrew, faster with CPU load. It stops when nobody can see
+    // One clock moves the scene and the shrew, faster with CPU load. The refresh setting doesn't
+    // affect it: shrew.py sets `cpuNow` and `sustainedCpu` once a second. It stops when nobody can see
     // it, ticks slowly on battery, and backs off (`strain`, set by shrew.py) if Shrew gets expensive.
     property bool resting: false
     property int strain: 0
     readonly property bool moving: motion !== "off" && visible && !resting && !paused && strain < 4
     readonly property int frameMs: (batteryLive.onBattery ? 125 : 50) * (1 + strain)
-    readonly property real cpuNow: cpuLoads.cpu || 0
+    property real cpuNow: -1               // the last 3 seconds, or -1 before the first reading
+    property real sustainedCpu: 0          // the last 6 seconds
     property real energy: 0
     property real sceneClock: 20
     property real stride: 0.7
@@ -61,7 +63,7 @@ ApplicationWindow {
         onTriggered: {
             const now = Date.now(), seconds = last ? Math.min(0.5, (now - last) / 1000) : 0
             last = now
-            const goal = monitor.napping ? 0 : 0.25 + 0.75 * Math.sqrt(monitor.cpuNow / 100)
+            const goal = monitor.napping ? 0 : 0.25 + 0.75 * Math.sqrt(Math.max(0, monitor.cpuNow) / 100)
             monitor.energy += (goal - monitor.energy) * Math.min(1, seconds * 2)
             monitor.sceneClock += seconds * (0.35 + 2.4 * monitor.energy * monitor.energy)
             monitor.stride += seconds * 22 * monitor.energy
@@ -69,8 +71,6 @@ ApplicationWindow {
         }
     }
     // A CPU that stays busy, not a one-second spike, makes the shrew rage until it calms down again.
-    readonly property var recentCpu: (trends.cpu || []).slice(-3).filter(value => value !== null)
-    readonly property real sustainedCpu: recentCpu.length < 3 ? 0 : recentCpu.reduce((sum, value) => sum + value, 0) / 3
     property bool raging: false
     onSustainedCpuChanged: raging = sustainedCpu >= (raging ? 65 : 80)
     property real rage: raging ? 1 : 0
@@ -83,8 +83,8 @@ ApplicationWindow {
         color: monitor.rageColor
         opacity: monitor.rageGlow
     }
-    readonly property bool napping: cpuLoads.cpu != null && cpuNow < 2
-    readonly property string mood: cpuLoads.cpu == null ? qsTr("Waking up…") : hotSensors.length ? qsTr("Too hot!")
+    readonly property bool napping: cpuNow >= 0 && cpuNow < 2
+    readonly property string mood: cpuNow < 0 ? qsTr("Waking up…") : hotSensors.length ? qsTr("Too hot!")
         : napping ? qsTr("Napping") : cpuNow < 15 ? qsTr("Strolling") : cpuNow < 45 ? qsTr("Trotting")
         : raging ? qsTr("RAGING!") : cpuNow < 75 ? qsTr("Running") : qsTr("Flat out!")
 
