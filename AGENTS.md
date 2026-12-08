@@ -19,8 +19,12 @@ context and read [project state](docs/STATE.md) before changing it.
 - Widgets retains its own dashboard and collectors. Changes here do not
   modify its copies automatically.
 - One install provides the app and its Plasma tray widget (`plasma/`). The widget only reads from and opens
-  the app. The retired widget is the separate one in `jc372/widgets`.
-- Scenes move only through `sceneClock` (24 fps, stopped when hidden, paused, or on battery in Auto).
+  the app, through `shrew --panel`, which must not import Qt. The retired widget is the separate one in `jc372/widgets`.
+- Scenes move only through `sceneClock` (20 fps, 8 on battery; stopped when hidden, paused, or turned off).
+  `keep_budget` in `shrew.py` slows it when Shrew uses over 6% of one core. A monitor must not top its own
+  process list: measure the window and its collectors before and after adding anything that runs per sample or frame.
+- Only the open page exists (`LazyPage`). Keep state a page must remember on `monitor`, and add saved choices to
+  `OPTIONS` in `shrew.py`.
   Check digits stay distinct before adding a display font: Pixelify Sans made 5 look like 8.
 - AppStream, the desktop entry, the installed icon, and the Qt application
   must agree on `io.github.jc372.shrew`.
@@ -34,6 +38,8 @@ context and read [project state](docs/STATE.md) before changing it.
 - `src/fonts/` — bundled display fonts with their OFL licenses.
 - `src/code/` — Linux data collectors and disk scanner.
 - `data/` — launcher, icon, and AppStream metadata.
+- `src/code/history.py` — records, drive stalls and the freeze log.
+- `src/code/panel.py` — one tray reading.
 - `tests/smoke.py` — offscreen dashboard smoke test.
 - `tests/themes.py` — contrast, fonts and QML warnings for every theme and page.
 

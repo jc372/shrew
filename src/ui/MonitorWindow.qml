@@ -29,7 +29,7 @@ ApplicationWindow {
     property string wallpaper: "theme"     // theme, plain, picture, or a scene
     property string wallpaperPicture: ""
     property string outfit: "theme"
-    property string motion: "auto"         // auto (slower on battery), on, off
+    property string motion: "on"           // "off" stops every animation
     readonly property var look: Themes.find(theme)
     readonly property string shownOutfit: outfit === "theme" ? look.outfit : outfit
     readonly property bool showsPicture: wallpaper === "picture" && picture.status === Image.Ready
@@ -44,7 +44,7 @@ ApplicationWindow {
     property bool resting: false
     property int strain: 0
     readonly property bool moving: motion !== "off" && visible && !resting && !paused && strain < 4
-    readonly property int frameMs: (motion === "auto" && batteryLive.onBattery ? 125 : 50) * (1 + strain)
+    readonly property int frameMs: (batteryLive.onBattery ? 125 : 50) * (1 + strain)
     readonly property real cpuNow: cpuLoads.cpu || 0
     property real energy: 0
     property real sceneClock: 20
@@ -1261,14 +1261,14 @@ ApplicationWindow {
                 PauseAnimation { duration: 500 }
             }
             HoverHandler { cursorShape: Qt.PointingHandCursor }
-            TapHandler { onTapped: jump.restart() }
+            TapHandler { enabled: monitor.motion !== "off"; onTapped: jump.restart() }
             Connections {
                 target: monitor
-                function onCelebrationChanged() { if (monitor.celebration) jump.restart() }
+                function onCelebrationChanged() { if (monitor.celebration && monitor.motion !== "off") jump.restart() }
             }
         }
         Repeater {   // confetti
-            model: monitor.celebration ? 36 : 0
+            model: monitor.celebration && monitor.moving ? 36 : 0
             Rectangle {
                 required property int index
                 readonly property real fall: (Themes.scatter(index, 3) + monitor.stride * 0.05 + monitor.sceneClock * 0.2) % 1
@@ -3396,10 +3396,10 @@ ApplicationWindow {
                         onPicked: key => monitor.setOption("outfit", key)
                     }
                     Choice {
-                        label: qsTr("Motion")
-                        note: qsTr("Auto slows down on battery. Scenes also slow down, or stop, if Shrew starts using too much CPU.")
-                        options: [{key: "auto", title: qsTr("Auto")}, {key: "on", title: qsTr("Always")}, {key: "off", title: qsTr("Still")}]
-                        current: monitor.motion
+                        label: qsTr("Moving animations")
+                        note: qsTr("Backgrounds and the shrew. They slow down on battery, and slow or stop if Shrew starts using too much CPU.")
+                        options: [{key: "on", title: qsTr("On")}, {key: "off", title: qsTr("Off")}]
+                        current: monitor.motion === "off" ? "off" : "on"
                         onPicked: key => monitor.setOption("motion", key)
                     }
                     Choice {

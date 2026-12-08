@@ -39,6 +39,11 @@ App-menu launch and ARM64 native package installation remain unverified for
   software rendering. Motion costs about 7-8% of one core, against 3-4% held still.
   Installed for the user on the ARM64 Zenbook and opened from its desktop entry under Plasma Wayland.
   Not yet tried on other machines.
+- Records, drive response time and the freeze log use `history.py`. Live state is in `$XDG_RUNTIME_DIR/shrew`,
+  saved history in `~/.local/state/shrew/history.json`.
+- Minimized or fully hidden, Shrew drops its open page and scenes and samples every 5 s. The tray no longer keeps
+  a Shrew process running. Measured 2026-12-08 on the A16: 180 MB open (was 288), 170 MB minimized, none for the tray.
+- When CPU use averages 80% over three samples, scenes turn red and the shrew rages until it drops below 65%.
 - The tray widget ships with the app. `SHREW_WITH_PLASMA` is on by default, and
   `EnabledByDefault` lets Plasma's tray add Shrew itself the first time it sees it. (It was
   reverted on `release/0.1.1` and restored the same day, 2026-12-08.) The Widgets repo
