@@ -97,6 +97,7 @@ class Dashboard(QObject):
         self.rest_timer.timeout.connect(self.rest)
         window.installEventFilter(self)
         self.cpu_used = None
+        self.stopped_checks = 0
         self.budget_timer = QTimer(window, interval=5000)
         self.budget_timer.timeout.connect(self.keep_budget)
         self.budget_timer.start()
@@ -139,9 +140,14 @@ class Dashboard(QObject):
         """Slow the animation down when Shrew itself uses too much CPU, and speed it up again when there's room."""
         used = sum(os.times()[:4])
         now = monotonic()
-        if self.cpu_used and self.window.property('moving'):
+        strain = self.window.property('strain')
+        if strain == 4:  # stopped: try again after a minute
+            self.stopped_checks += 1
+            if self.stopped_checks >= 12:
+                self.window.setProperty('strain', 3)
+        elif self.cpu_used and self.window.property('moving'):
+            self.stopped_checks = 0
             share = (used - self.cpu_used[0]) / (now - self.cpu_used[1])
-            strain = self.window.property('strain')
             if share > CPU_BUDGET:
                 self.window.setProperty('strain', min(4, strain + 1))
             elif share < CPU_BUDGET / 2 and strain:

@@ -11,12 +11,14 @@ Item {
     property real effort: 0       // 0 = standing, 1 = flat out
     property bool asleep: false
     property bool hot: false
+    property real rage: 0         // 0 = calm, 1 = furious
     property bool pixel: false
     property string outfit: "none"
     property color fur: "#a9795a"
     property color belly: "#e8c7a4"
     property color outline: "transparent"
-    readonly property color shade: Qt.darker(fur, 1.35)
+    readonly property color coat: Qt.tint(fur, Qt.rgba(0.86, 0.08, 0.06, 0.6 * rage))
+    readonly property color shade: Qt.darker(coat, 1.35)
 
     implicitWidth: 130
     implicitHeight: 90
@@ -75,14 +77,14 @@ Item {
                 width: 130; height: 90
                 preferredRendererType: Shape.CurveRenderer
                 Ink {
-                    fillColor: shrew.fur; strokeColor: shrew.outline; strokeWidth: shrew.outline.a > 0 ? 3 : -1
+                    fillColor: shrew.coat; strokeColor: shrew.outline; strokeWidth: shrew.outline.a > 0 ? 3 : -1
                     PathSvg { path: "M26 58 C25 38 44 27 64 29 C74 29 82 32 90 38 C98 43 106 51 124 55 C128 56 128 60 124 60 C110 62 100 69 88 70 C74 76 42 77 33 71 C28 68 26 63 26 58 Z" }
                 }
                 Ink { fillColor: shrew.belly; PathSvg { path: "M40 70 C52 63 72 66 86 63 C98 60 108 59 124 59 C110 62 100 68 88 69 C74 74 50 75 40 70 Z" } }
                 Ink { strokeColor: shrew.shade; strokeWidth: 1.3; fillColor: "transparent"; PathSvg { path: "M110 59 L104 69 M112 59 L110 70 M108 58 L98 65" } }
             }
-            Leg { x: 38; color: shrew.fur; visible: !shrew.asleep }
-            Leg { x: 76; color: shrew.fur; lead: Math.PI + 0.6; visible: !shrew.asleep }
+            Leg { x: 38; color: shrew.coat; visible: !shrew.asleep }
+            Leg { x: 76; color: shrew.coat; lead: Math.PI + 0.6; visible: !shrew.asleep }
 
             Rectangle { x: 73; y: 22; width: 19; height: 19; radius: 10; color: shrew.shade; Rectangle { anchors.centerIn: parent; width: 11; height: 11; radius: 6; color: "#f2a3a0" } }
             Rectangle { x: 122; y: 53; width: 8; height: 8; radius: 4; color: "#f07a86" }
@@ -93,9 +95,40 @@ Item {
             Loader {
                 sourceComponent: ({headlamp: headlamp, shades: shades, snorkel: snorkel, headphones: headphones, crown: crown})[shrew.outfit] || null
             }
+            Loader {
+                active: shrew.rage > 0 && !shrew.asleep
+                opacity: shrew.rage
+                sourceComponent: fury
+            }
         }
     }
 
+    // Glowing eye, angry brow, bared teeth, raised hackles and steam.
+    Component {
+        id: fury
+        Item {
+            Repeater {
+                model: 5
+                Rectangle {
+                    required property int index
+                    readonly property real rise: (shrew.stride * 0.09 + index / 5) % 1
+                    width: 5 + 13 * rise; height: width; radius: width / 2
+                    x: 78 - 46 * rise - width / 2; y: 20 - 26 * rise - width / 2
+                    color: "white"; opacity: 0.8 * (1 - rise)
+                }
+            }
+            Shape {
+                width: 130; height: 90
+                preferredRendererType: Shape.CurveRenderer
+                Ink { fillColor: shrew.shade; PathSvg { path: "M34 42 L30 30 L43 35 L43 23 L53 31 L56 19 L64 30 L69 21 L73 32 L60 34 Z" } }
+                Ink { fillColor: "#4a0710"; PathSvg { path: "M100 58 C108 58 116 59 123 60 C117 69 106 71 100 66 Z" } }
+                Ink { fillColor: "white"; PathSvg { path: "M103 58 L106 64 L109 58.5 Z M110 58.5 L113 64.5 L116 59 Z M104 68 L107 63.5 L110 67.5 Z" } }
+            }
+            Rectangle { x: 94; y: 43; width: 13; height: 13; radius: 7; color: "#ffd21f"; opacity: 0.45 }
+            Rectangle { x: 96.5; y: 45.5; width: 8; height: 8; radius: 4; color: "#fff2a0"; Rectangle { x: 3.5; y: 2.5; width: 3.5; height: 3.5; radius: 2; color: "#c00010" } }
+            Rectangle { x: 91; y: 41; width: 18; height: 4.5; radius: 2; color: "#17110f"; rotation: 28 }
+        }
+    }
     Component {
         id: headlamp
         Shape {

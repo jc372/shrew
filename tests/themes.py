@@ -5,7 +5,7 @@ import sys
 import tempfile
 
 from PySide6.QtCore import qInstallMessageHandler
-from PySide6.QtGui import QFontDatabase, QGuiApplication
+from PySide6.QtGui import QColor, QFontDatabase, QGuiApplication
 from PySide6.QtTest import QTest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'src'))
@@ -49,6 +49,12 @@ def main():
                 checks += [(f'heat tile {index}', ink, color, 4.5) for index, color in enumerate(heat)]
                 checks += [(name, window.property(name), surface, 3) for name in ('accent', 'mint', 'blue', 'amber', 'violet')]
                 checks += [(name, window.property(name), surface, 4.5) for name in ('heatGreen', 'heatYellow', 'heatRed')]
+                # At its reddest, the rage wash shows through a 66% scrim behind headings.
+                window_color, red = window.property('color'), window.property('rageColor')
+                wash = QColor.fromRgbF(*(a * 0.66 + (b * 0.74 + a * 0.26) * 0.34 for a, b in zip(
+                    window_color.getRgbF()[:3], red.getRgbF()[:3])))
+                checks.append(('ink on rage', ink, wash, 4.5))
+                checks.append(('muted on rage', window.property('muted'), wash, 4.5))
                 for name, front, back, minimum in checks:
                     if contrast(front, back) < minimum:
                         problems.append(f'{key}: {name} contrast {contrast(front, back):.2f} is below {minimum}')

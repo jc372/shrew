@@ -29,7 +29,7 @@ ApplicationWindow {
     property string wallpaper: "theme"     // theme, plain, picture, or a scene
     property string wallpaperPicture: ""
     property string outfit: "theme"
-    property string motion: "auto"         // auto (still on battery), on, off
+    property string motion: "auto"         // auto (slower on battery), on, off
     readonly property var look: Themes.find(theme)
     readonly property string shownOutfit: outfit === "theme" ? look.outfit : outfit
     readonly property bool showsPicture: wallpaper === "picture" && picture.status === Image.Ready
@@ -66,10 +66,25 @@ ApplicationWindow {
             monitor.groundShift += seconds * 330 * monitor.energy
         }
     }
+    // A CPU that stays busy, not a one-second spike, makes the shrew rage until it calms down again.
+    readonly property var recentCpu: (trends.cpu || []).slice(-3).filter(value => value !== null)
+    readonly property real sustainedCpu: recentCpu.length < 3 ? 0 : recentCpu.reduce((sum, value) => sum + value, 0) / 3
+    property bool raging: false
+    onSustainedCpuChanged: raging = sustainedCpu >= (raging ? 65 : 80)
+    property real rage: raging ? 1 : 0
+    Behavior on rage { enabled: monitor.moving; NumberAnimation { duration: 900 } }
+    readonly property color rageColor: darkTheme ? "#d0101c" : "#ff4a3a"
+    // A slow swell, never a flash.
+    readonly property real rageGlow: rage * (0.62 + 0.12 * Math.sin(sceneClock * 0.9))
+    component RageWash: Rectangle {
+        visible: monitor.rage > 0 && !monitor.resting
+        color: monitor.rageColor
+        opacity: monitor.rageGlow
+    }
     readonly property bool napping: cpuLoads.cpu != null && cpuNow < 2
     readonly property string mood: cpuLoads.cpu == null ? qsTr("Waking up…") : hotSensors.length ? qsTr("Too hot!")
         : napping ? qsTr("Napping") : cpuNow < 15 ? qsTr("Strolling") : cpuNow < 45 ? qsTr("Trotting")
-        : cpuNow < 75 ? qsTr("Running") : qsTr("Flat out!")
+        : raging ? qsTr("RAGING!") : cpuNow < 75 ? qsTr("Running") : qsTr("Flat out!")
 
     readonly property bool darkTheme: luminance(color) < luminance(ink)
     readonly property color ink: look.system ? systemColors.windowText : look.ink
@@ -1178,6 +1193,11 @@ ApplicationWindow {
             plainTop: monitor.blend(monitor.surface, monitor.accent, 0.10)
             plainBottom: monitor.blend(monitor.surface, monitor.accent, 0.30)
         }
+        RageWash {
+            anchors.fill: parent
+            anchors.margins: monitor.look.line
+            radius: Math.max(0, hero.radius - monitor.look.line)
+        }
         Trend {
             anchors.left: card.right
             anchors.right: parent.right
@@ -1222,11 +1242,13 @@ ApplicationWindow {
             width: 156
             height: 108
             x: card.x + card.width + (hero.width - card.x - card.width) * 0.46 - width / 2
+                + monitor.rage * 0.16 * (hero.width - card.x - card.width) * Math.sin(monitor.stride * 0.11)   // charges back and forth
             y: ground.y - height + 11 - hop
             stride: monitor.stride
             effort: monitor.napping ? 0 : hero.still ? 0.5 : monitor.energy
             asleep: monitor.napping && !monitor.celebration
             hot: monitor.hotSensors.length > 0
+            rage: monitor.rage
             pixel: Boolean(monitor.look.pixel)
             outfit: monitor.shownOutfit
             fur: monitor.look.fur
@@ -1259,7 +1281,7 @@ ApplicationWindow {
             }
         }
         Rectangle {
-            visible: monitor.celebration !== "" || jump.running || monitor.napping || runner.hot
+            visible: monitor.celebration !== "" || jump.running || monitor.napping || runner.hot || monitor.raging
             x: runner.x + runner.width - 18
             y: runner.y - 8
             width: bubble.implicitWidth + 18
@@ -1268,7 +1290,7 @@ ApplicationWindow {
             color: monitor.surface
             border.color: monitor.panelLine
             border.width: monitor.look.line
-            Heading { id: bubble; anchors.centerIn: parent; size: 15; text: monitor.celebration || (jump.running ? qsTr("Squeak!") : runner.hot ? qsTr("Phew!") : qsTr("zzz")) }
+            Heading { id: bubble; anchors.centerIn: parent; size: 15; text: monitor.celebration || (monitor.raging ? qsTr("GRRRR!") : jump.running ? qsTr("Squeak!") : runner.hot ? qsTr("Phew!") : qsTr("zzz")) }
         }
         Rectangle {
             id: card
@@ -1381,6 +1403,7 @@ ApplicationWindow {
         fillMode: Image.PreserveAspectCrop
         asynchronous: true
     }
+    RageWash { anchors.fill: parent }
     Rectangle {   // keeps text readable over any scene or picture
         anchors.fill: parent
         color: monitor.color
@@ -1830,6 +1853,7 @@ ApplicationWindow {
                         visible: !monitor.processHeatmap
                         Layout.fillHeight: true
                         ListView {
+                            cacheBuffer: 0   // rows still being built when the page closes only cause warnings
                             id: table
                             anchors.fill: parent
                             anchors.margins: 1
