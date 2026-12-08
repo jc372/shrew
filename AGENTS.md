@@ -49,7 +49,7 @@ context and read [project state](docs/STATE.md) before changing it.
 
 | Tool | Last used | Notes |
 | --- | --- | --- |
-| Python | 3.14.10 | Requires 3.11 or later |
+| Python | 3.14.10 | Requires 3.13 or later. Debian stable (13) sets the minimum Python and PySide6 versions |
 | Qt and PySide6 | 6.12 | Qt Quick Controls and SVG, plus Wayland platform support where needed |
 | CMake | 4.5.1 | Configures tests, installation, and CPack archive |
 | dpkg-deb / RPM | 1.23.11 / 6.0.1 | CPack `DEB` and `RPM` generators, with architecture-independent payloads |

@@ -8,8 +8,8 @@ jobs:
     strategy:
       matrix:
         include:
-          - {python: '3.11', pyside: '==6.8.*'}  # oldest supported
-          - {python: '3.12', pyside: '>=6.11,<6.13'}
+          - {python: '3.13', pyside: '==6.8.2.1'}  # Debian 13, the oldest supported
+          - {python: '3.14', pyside: '>=6.11,<6.13'}
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-python@v6

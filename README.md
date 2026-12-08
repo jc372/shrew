@@ -73,8 +73,8 @@ for the machines and package formats tested.
 ### Portable archive
 
 You need Python 3.11 or newer, PySide6 6.11 or newer with Qt Quick Controls
-and SVG support, and GNU coreutils. Builds from this checkout work with
-PySide6 6.8 or newer, the version in Debian 13, and also use
+and SVG support, and GNU coreutils. Builds from this checkout need Python 3.13 and
+PySide6 6.8 or newer, the versions in Debian 13, and also use
 PySide6 QtDBus (the `python3-pyside6.qtdbus` package on Debian). Use the
 Qt Wayland plugin on Wayland. On
 Fedora, the Qt packages are `python3-pyside6` and `qt6-qtwayland`. Shrew

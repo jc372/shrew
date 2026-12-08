@@ -33,7 +33,7 @@ endif()
 
 include(CTest)
 if(BUILD_TESTING)
-    find_package(Python3 3.11 REQUIRED COMPONENTS Interpreter)
+    find_package(Python3 3.13 REQUIRED COMPONENTS Interpreter)
     add_test(NAME dashboard-smoke COMMAND "${Python3_EXECUTABLE}"
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/smoke.py")
     add_test(NAME themes COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/themes.py")

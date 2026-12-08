@@ -74,7 +74,7 @@ App-menu launch and ARM64 native package installation remain unverified for
 
 ## Known problems
 
-- PySide6 6.8 and Python 3.11 are the oldest supported, and CI tests that pair. On 6.7 `ActionButton.click()` can't be
+- Debian 13 is the minimum (jc, 2026-12-08): Python 3.13 and PySide6 6.8, tested in CI. On 6.7 `ActionButton.click()` can't be
   invoked by the smoke test; 6.6 lacks `bottomRightRadius`. Older Qt also rejects names like `short` as QML variables.
 - Host process, GPU, disk, and sensor readings are hardware- and
   permissions-dependent.
