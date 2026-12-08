@@ -40,8 +40,37 @@ def username(uid):
         return str(uid)
 
 
-def processes():
+def process_io(entry):
+    """Bytes read from and written to drives. Only your own processes are readable."""
+    values = re.findall(r"^(?:read_bytes|write_bytes): (\d+)", read(entry / "io"), re.M)
+    return list(map(int, values)) if len(values) == 2 else None
+
+
+def process_gpu(entry, seen):
+    """GPU time in ns on the busiest engine, where the driver reports it in fdinfo."""
+    engines = {}
+    try:
+        for descriptor in os.scandir(entry / "fd"):
+            if not os.readlink(descriptor.path).startswith("/dev/dri/"):
+                continue
+            info = read(entry / "fdinfo" / descriptor.name)
+            client = re.search(r"^drm-client-id:\s*(\d+)", info, re.M)
+            device = re.search(r"^drm-pdev:\s*(\S+)", info, re.M)
+            key = (device and device[1], client and client[1])
+            # Duplicated descriptors report the same client again.
+            if not client or key in seen:
+                continue
+            seen.add(key)
+            for engine, value in re.findall(r"^drm-engine-(?!capacity-)(\S+):\s*(\d+) ns", info, re.M):
+                engines[engine] = engines.get(engine, 0) + int(value)
+    except OSError:
+        return None
+    return max(engines.values()) if engines else None
+
+
+def processes(gpu=False):
     rows = []
+    clients = set()
     for entry in PROC.iterdir():
         if not entry.name.isdecimal() or int(entry.name) == os.getpid():
             continue
@@ -59,6 +88,7 @@ def processes():
             "status": parts[0], "threads": int(parts[17]),
             "ticks": int(parts[11]) + int(parts[12]), "start": parts[19],
             "rss": max(0, int(parts[21])) * PAGE, "user": username(int(uid[1])),
+            "io": process_io(entry), "gpuTime": process_gpu(entry, clients) if gpu else None,
         })
     return rows
 
@@ -557,7 +587,7 @@ def nvidia_gpus():
     return rows
 
 
-def sample(details, quick, graphics):
+def sample(details, quick, graphics, process_graphics=False):
     cpu = {}
     for line in read(PROC / "stat").splitlines():
         key, *values = line.split()
@@ -584,7 +614,9 @@ def sample(details, quick, graphics):
         values = line.split()
         name = values[2]
         if not name.startswith(("loop", "ram")) and not (SYS / "class/block" / name / "partition").exists():
-            disks[name] = [int(values[5]) * 512, int(values[9]) * 512, int(values[12])]
+            # Bytes read and written, busy ms, then reads, read ms, writes, write ms, requests waiting.
+            disks[name] = [int(values[5]) * 512, int(values[9]) * 512, int(values[12]),
+                           *(int(values[index]) for index in (3, 6, 7, 10, 11))]
             if (SYS / "class/block" / name / "device").exists():
                 physical_disks.append(name)
     disk_info = {}
@@ -623,7 +655,7 @@ def sample(details, quick, graphics):
         "uptime": float(read(PROC / "uptime").split()[0]),
         "kernel": os.uname().release, "arch": os.uname().machine,
         "model": model[1] if model else read(SYS / "devices/virtual/dmi/id/product_name"),
-        "pressure": pressure, "processes": [] if quick else processes(),
+        "pressure": pressure, "processes": [] if quick else processes(process_graphics),
         "mounts": storage() if details else [], "temperatures": temperatures, "temperatureAlerts": temperature_alerts,
         "gpus": gpus, "power": power,
     }
@@ -888,6 +920,12 @@ if __name__ == "__main__":
         result = system_info()
     elif "--fans" in sys.argv:
         result = fan_speeds()
+    elif "--drive-log" in sys.argv:
+        from history import drive_log
+        result = drive_log()
     else:
-        result = sample("--details" in sys.argv, "--quick" in sys.argv, "--graphics" in sys.argv)
+        result = sample("--details" in sys.argv, "--quick" in sys.argv, "--graphics" in sys.argv, "--process-gpu" in sys.argv)
+        if "--track" in sys.argv:
+            from history import observe
+            result["history"] = observe(result)
     print(json.dumps(result, separators=(",", ":")))
