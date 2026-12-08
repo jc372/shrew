@@ -1,6 +1,6 @@
 # State
 
-As of: 2026-12-04
+As of: 2026-11-30
 
 ## Working
 
@@ -33,19 +33,9 @@ App-menu launch and ARM64 native package installation remain unverified for
 
 ## In flight
 
-- The public v0.1.1 release has a portable archive and native Arch, Fedora,
-  and Debian packages.
-- The 0.1.2 development build has a standalone variant for Linux desktops
-  and a Plasma 6 variant that bundles the app and a live widget. Both use
-  the same dashboard, collectors, and settings. On ARM64, the offscreen
-  widget started Shrew and returned live CPU and memory readings. App and
-  widget activation reused the same process.
-- GPU memory for Intel `xe` adapters comes from the driver's
-  memory-region query on the render node, since `xe` has no VRAM files in
-  sysfs. On the CachyOS desktop (two Arc B580s), both cards report used and
-  total VRAM without elevated access, and the widget tooltip shows it. That
-  desktop now runs the bundled widget from a CMake user-prefix install with
-  `SHREW_WITH_PLASMA=ON`, in place of the Widgets Shrew plasmoid.
+- The first public release has a portable archive and native Arch, Fedora,
+  and Debian packages. The packages use the distro's Python, PySide6,
+  and Qt Quick. The portable archive uses the installed dependencies.
 
 ## Known problems
 
@@ -54,5 +44,6 @@ App-menu launch and ARM64 native package installation remain unverified for
 
 ## Next
 
-- Test the 0.1.2 native installs on their target distributions, including
-  adding the widget to an interactive Plasma panel.
+- For the GitHub release, make the repository public, tag the release
+  commit as `v0.1.1`, attach the archive, native packages, and `SHA256SUMS`, and verify the
+  tagged AppStream screenshot URL.

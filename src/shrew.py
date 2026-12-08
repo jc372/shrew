@@ -8,16 +8,13 @@ import re
 import shlex
 import subprocess
 import sys
-from time import monotonic
 
-from PySide6.QtCore import QObject, QProcess, QSettings, QTimer, QUrl, Qt, Slot, ClassInfo
-from PySide6.QtDBus import QDBusConnection, QDBusMessage
+from PySide6.QtCore import QProcess, QSettings, QTimer, QUrl, Qt
 from PySide6.QtGui import QFont, QGuiApplication, QIcon
 from PySide6.QtQml import QQmlApplicationEngine
 
 BACKEND = Path(__file__).resolve().parent
 APP_ID = 'io.github.jc372.shrew'
-BUS_PATH = '/io/github/jc372/shrew'
 try:
     from version import VERSION
 except ModuleNotFoundError:
@@ -25,16 +22,12 @@ except ModuleNotFoundError:
 
 
 class Dashboard:
-    def __init__(self, engine, window, *, visible=True):
+    def __init__(self, engine, window):
         self.engine = engine
         self.window = window
         self.js_window = engine.newQObject(window)
         self.settings = QSettings('jc372', 'Shrew Standalone')
         self.jobs = {}
-        self.panel_reading = {}
-        self.panel_counters = None
-        self.panel_requested = float('-inf')
-        self.panel_sampled = float('-inf')
         for key in ('startPage', 'processView', 'coreView', 'sensorView', 'hiddenSensors', 'refreshMs', 'aioEnabled', 'pumpSensorId'):
             saved = self.settings.value(key)
             if saved is not None:
@@ -44,8 +37,7 @@ class Dashboard:
                     continue
                 self.js_window.setProperty(key, self.js_value(value))
 
-        if visible:
-            self.window.show()
+        self.window.show()
         self.window.optionChanged.connect(self.save_option)
         self.window.scanDirectory.connect(self.scan)
         self.window.pageChanged.connect(self.page_changed)
@@ -61,8 +53,9 @@ class Dashboard:
         self.sensor_timer.setInterval(15000)
         self.sensor_timer.timeout.connect(self.sensors)
         self.sensor_timer.start()
-        if visible:
-            self.refresh_dashboard()
+        self.run('system', ['--system'], lambda data: self.set('system', data))
+        self.page_changed()
+        self.sensors()
 
     def js_value(self, data):
         # QML var properties and methods expect JavaScript arrays and objects.
@@ -116,75 +109,20 @@ class Dashboard:
         process.start('timeout', ['-k', '2s', '12s', *command, *args])
 
     def sample(self):
-        live = self.window.isVisible() and not self.window.property('paused')
-        if not live and (monotonic() - self.panel_requested > 15 or monotonic() - self.panel_sampled < 3):
+        if not self.window.isVisible() or self.window.property('paused'):
             return
         args = ['--graphics']
-        if not live:
-            args.append('--quick')
-        elif self.window.property('needsDetails'):
+        if self.window.property('needsDetails'):
             args.append('--details')
 
         def receive(data):
-            self.update_panel(data)
-            if live and self.window.isVisible() and not self.window.property('paused'):
+            if self.window.isVisible() and not self.window.property('paused'):
                 result = self.call('acceptSample', data)
                 if result.isError():
                     raise RuntimeError(result.toString())
                 self.set('sampleFailed', False)
 
-        def failed():
-            self.panel_sampled = monotonic()
-            self.panel_reading['stale'] = True
-            if live:
-                self.set('sampleFailed', True)
-
-        self.run('live', args, receive, failure=failed)
-
-    def update_panel(self, data):
-        counters = data['cpu']['cpu']
-        previous = self.panel_counters
-        cpu = None
-        if previous and counters[0] > previous[0] and counters[1] >= previous[1]:
-            cpu = max(0, 100 * (1 - (counters[1] - previous[1]) / (counters[0] - previous[0])))
-        self.panel_counters = counters
-        memory = data['mem']
-        total = memory.get('MemTotal', 0)
-        self.panel_reading = {
-            'cpu': cpu,
-            'memory': 100 * (1 - memory['MemAvailable'] / total) if total and 'MemAvailable' in memory else None,
-            'gpus': data['gpus'],
-            'alerts': data['temperatureAlerts'],
-            'temperatures': data['temperatures'],
-        }
-        self.panel_sampled = monotonic()
-
-    def panel(self):
-        self.panel_requested = monotonic()
-        if not self.window.isVisible() or self.window.property('paused'):
-            self.sample()
-        hidden = self.window.property('hiddenSensors')
-        if hasattr(hidden, 'toVariant'):
-            hidden = hidden.toVariant()
-        reading = dict(self.panel_reading)
-        for key in ('alerts', 'temperatures'):
-            reading[key] = [sensor for sensor in reading.get(key, []) if sensor['name'] not in (hidden or [])]
-        return json.dumps(reading)
-
-    def open(self):
-        if not self.window.isVisible():
-            self.call('resetBaseline')
-            self.window.show()
-            self.refresh_dashboard()
-        elif self.window.windowState() == Qt.WindowState.WindowMinimized:
-            self.window.showNormal()
-        self.window.raise_()
-        self.window.requestActivate()
-
-    def refresh_dashboard(self):
-        self.run('system', ['--system'], lambda data: self.set('system', data))
-        self.page_changed()
-        self.sensors()
+        self.run('live', args, receive, failure=lambda: self.set('sampleFailed', True))
 
     def battery(self):
         hours = self.window.property('batteryHours')
@@ -197,7 +135,7 @@ class Dashboard:
         self.run('battery', ['--battery', str(hours)], receive)
 
     def sensors(self):
-        if self.window.isVisible() and not self.window.property('paused'):
+        if not self.window.property('paused'):
             self.fans()
             self.battery()
 
@@ -278,67 +216,13 @@ def create_window(app):
     return engine, window
 
 
-@ClassInfo(**{'D-Bus Interface': APP_ID})
-class SessionService(QObject):
-    def __init__(self, dashboard):
-        super().__init__()
-        self.dashboard = dashboard
-
-    @Slot()
-    def Open(self):
-        self.dashboard.open()
-
-    @Slot(result=str)
-    def Panel(self):
-        return self.dashboard.panel()
-
-
-def existing_instance(bus, method):
-    message = QDBusMessage.createMethodCall(APP_ID, BUS_PATH, APP_ID, method)
-    return bus.call(message, timeout=2000).type() == QDBusMessage.MessageType.ReplyMessage
-
-
 def main():
     parser = argparse.ArgumentParser(description='Shrew system monitor for Linux')
     parser.add_argument('--version', action='version', version=f'Shrew {VERSION}')
-    mode = parser.add_mutually_exclusive_group()
-    mode.add_argument('--start-panel', action='store_true', help=argparse.SUPPRESS)
-    mode.add_argument('--open-panel', action='store_true', help=argparse.SUPPRESS)
-    mode.add_argument('--background', action='store_true', help=argparse.SUPPRESS)
-    args = parser.parse_args()
+    parser.parse_args()
     app = QGuiApplication(sys.argv[:1])
-    bus = QDBusConnection.sessionBus()
-    if args.start_panel or args.open_panel:
-        if existing_instance(bus, 'Panel' if args.start_panel else 'Open'):
-            return 0
-        child_args = [__file__, '--background'] if args.start_panel else [__file__]
-        started, _ = QProcess.startDetached(sys.executable, child_args)
-        return 0 if started else 1
-
-    registered = bus.isConnected() and bus.registerService(APP_ID)
-    if bus.isConnected() and not registered:
-        return 0 if existing_instance(bus, 'Panel' if args.background else 'Open') else 1
-    if args.background and not registered:
-        return 1
-
     engine, window = create_window(app)
-    dashboard = Dashboard(engine, window, visible=not args.background)
-    if registered:
-        service = SessionService(dashboard)
-        if not bus.registerObject(BUS_PATH, service, QDBusConnection.RegisterOption.ExportAllSlots):
-            raise RuntimeError(bus.lastError().message())
-        app.setQuitOnLastWindowClosed(False)
-        if args.background:
-            dashboard.panel()
-        idle_timer = QTimer()
-        idle_timer.setInterval(1000)
-
-        def quit_if_idle():
-            if not window.isVisible() and monotonic() - dashboard.panel_requested > 15:
-                app.quit()
-
-        idle_timer.timeout.connect(quit_if_idle)
-        idle_timer.start()
+    dashboard = Dashboard(engine, window)
     try:
         return app.exec()
     finally:

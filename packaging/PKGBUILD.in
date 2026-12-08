@@ -12,7 +12,7 @@ makedepends=('cmake')
 
 build() {
     cmake -S '@CMAKE_CURRENT_SOURCE_DIR@' -B "$srcdir/build" \
-        -DCMAKE_INSTALL_PREFIX=/usr -DBUILD_TESTING=OFF -DSHREW_WITH_PLASMA=@SHREW_WITH_PLASMA@
+        -DCMAKE_INSTALL_PREFIX=/usr -DBUILD_TESTING=OFF
 }
 
 package() {
