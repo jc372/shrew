@@ -632,11 +632,12 @@ ApplicationWindow {
 
     component Heading: Label {
         property real size: 18
-        property real fontScale: monitor.look.headingScale || 1
+        property bool literal: false    // names from the system: keep their case, use the desktop font
+        property real fontScale: literal ? 1 : monitor.look.headingScale || 1
         color: monitor.ink
         font.pixelSize: Math.round(size * fontScale)
-        font.family: monitor.look.font || Application.font.family
-        font.weight: monitor.look.weight
+        font.family: !literal && monitor.look.font || Application.font.family
+        font.weight: literal ? Font.DemiBold : monitor.look.weight
         font.variableAxes: ({wght: monitor.look.weight})
         textFormat: Text.PlainText
     }
@@ -645,6 +646,8 @@ ApplicationWindow {
     component Figure: Heading {
         size: 28
         fontScale: monitor.look.numberScale
+        topPadding: monitor.look.numberGap || 0
+        bottomPadding: topPadding
     }
 
     component Caption: Label {
@@ -724,12 +727,14 @@ ApplicationWindow {
             Caption { text: tile.label; Layout.fillWidth: true; elide: Text.ElideRight }
             Label {
                 id: tileValue
+                // Readings wear the display font; names and ids keep their own case and font.
+                readonly property bool reading: /^[-\d][\d.,]*(\s|%|$)/.test(tile.value)
                 Layout.fillWidth: true
                 text: tile.value || "—"
                 color: tile.valueColor
-                font.pixelSize: Math.round(18 * monitor.look.numberScale)
-                font.family: monitor.look.font || Application.font.family
-                font.weight: monitor.look.weight
+                font.pixelSize: Math.round(reading ? 18 * monitor.look.numberScale : 17)
+                font.family: reading && monitor.look.font || Application.font.family
+                font.weight: reading ? monitor.look.weight : Font.DemiBold
         font.variableAxes: ({wght: monitor.look.weight})
                 elide: Text.ElideRight
                 textFormat: Text.PlainText
@@ -750,6 +755,7 @@ ApplicationWindow {
             ? monitor.temperatureColor({value: reading, limit: limit}) : monitor.ink
         Layout.fillWidth: true
         Layout.preferredWidth: 1
+        Layout.fillHeight: true
         implicitHeight: thermalBody.implicitHeight + 24
 
         ColumnLayout {
@@ -1332,7 +1338,7 @@ ApplicationWindow {
                     required property var modelData
                     readonly property bool current: monitor.page === modelData.page
                     width: menuList.width
-                    height: 38
+                    height: Math.max(30, Math.min(38, menuList.height / monitor.tabs.length - menuList.spacing))
                     hoverEnabled: true
                     Accessible.role: Accessible.PageTab
                     Accessible.name: modelData.title
@@ -1617,12 +1623,11 @@ ApplicationWindow {
 
                     RowLayout {
                         Layout.fillWidth: true
-                        TextField {
+                        Field {
                             id: search
                             Layout.fillWidth: true
-                            placeholderText: qsTr("Filter by process name, PID or user")
+                            hint: qsTr("Filter by process name, PID or user")
                             onTextChanged: monitor.processQuery = text
-                            Accessible.name: placeholderText
                         }
                         ViewSwitch {
                             options: [{key: "heatmap", title: qsTr("Heatmap")}, {key: "list", title: qsTr("List")}]
@@ -1744,7 +1749,7 @@ ApplicationWindow {
                                 Layout.fillWidth: true
                                 text: monitor.heatmapMetric === "rss" ? qsTr("Process memory heatmap") : qsTr("Process CPU heatmap")
                             }
-                            ComboBox {
+                            Picker {
                                 Layout.preferredWidth: 180
                                 Accessible.name: qsTr("Heatmap metric")
                                 model: [qsTr("CPU usage"), qsTr("Resident memory")]
@@ -1797,6 +1802,7 @@ ApplicationWindow {
                                         spacing: 3
                                         Heading {
                                             width: parent.width
+                                            literal: true
                                             text: heatTile.entry.name
                                             elide: Text.ElideRight
                                             size: 14
@@ -2162,7 +2168,7 @@ ApplicationWindow {
                                 anchors.right: parent.right
                                 anchors.margins: 14
                                 spacing: 12
-                                Heading { text: adapter.gpu.name; Layout.fillWidth: true; elide: Text.ElideRight }
+                                Heading { literal: true; text: adapter.gpu.name; Layout.fillWidth: true; elide: Text.ElideRight }
 
                                 GridLayout {
                                     Layout.fillWidth: true
@@ -2287,7 +2293,7 @@ ApplicationWindow {
                     RowLayout {
                         Layout.fillWidth: true
                         Heading { Layout.fillWidth: true; text: qsTr("Battery and power") }
-                        ComboBox {
+                        Picker {
                             Accessible.name: qsTr("Battery history window")
                             model: [qsTr("Last hour"), qsTr("Last 4 hours"), qsTr("Last 24 hours")]
                             currentIndex: Math.max(0, [1, 4, 24].indexOf(monitor.batteryHours))
@@ -2504,6 +2510,7 @@ ApplicationWindow {
                                         Layout.fillWidth: true
                                         elide: Text.ElideRight
                                         size: 15
+                                        literal: true
                                         text: [healthPanel.d.model, monitor.decimalAmount(healthPanel.d.size), healthPanel.d.device]
                                             .filter(Boolean).join(" · ")
                                     }
@@ -2717,10 +2724,10 @@ ApplicationWindow {
                         Layout.fillWidth: true
                         Heading { Layout.fillWidth: true; text: qsTr("Temperatures") }
                         Caption { text: qsTr("%1 of %2").arg(monitor.filteredTemperatures.length).arg(monitor.temperatures.length) }
-                        TextField {
+                        Field {
                             Layout.preferredWidth: 190
                             Accessible.name: qsTr("Filter temperature sensors")
-                            placeholderText: qsTr("Filter sensors")
+                            hint: qsTr("Filter sensors")
                             onTextChanged: monitor.sensorQuery = text
                         }
                         ViewSwitch {
@@ -2995,7 +3002,7 @@ ApplicationWindow {
                         wrapMode: Text.Wrap
                         text: qsTr("Select the RPM sensor for the motherboard header connected to your pump lead. Compare the readings with your UEFI hardware monitor if the channels are unlabeled.")
                     }
-                    ComboBox {
+                    Picker {
                         Layout.fillWidth: true
                         objectName: "pumpSensorPicker"
                         Accessible.name: qsTr("Pump RPM sensor")

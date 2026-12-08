@@ -85,10 +85,10 @@ Item {
                 enabled: !diskMap.busy && Boolean(diskMap.result.parent)
                 onClicked: diskMap.request(diskMap.result.parent)
             }
-            TextField {
+            Field {
                 id: folder
                 Layout.fillWidth: true
-                placeholderText: qsTr("Home folder")
+                hint: qsTr("Home folder")
                 Accessible.name: qsTr("Folder to scan")
                 selectByMouse: true
                 onAccepted: diskMap.request(text)

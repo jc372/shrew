@@ -18,7 +18,7 @@ const themes = [
     {key: "arcade", name: "Arcade", blurb: "Chunky pixels and block charts", dark: true,
         window: "#0b0d1a", surface: "#171b33", ink: "#ffffff",
         accent: "#ffd91f", mint: "#3ddc6b", blue: "#45b0ff", amber: "#ff9436", violet: "#ff6fcf",
-        font: "Press Start 2P", weight: 400, numberScale: 0.66, headingScale: 0.7, chart: "blocks", radius: 0, line: 2, shadow: 4,
+        font: "Press Start 2P", weight: 400, numberScale: 0.66, headingScale: 0.7, numberGap: 5, chart: "blocks", radius: 0, line: 2, shadow: 4,
         scene: "arcade", outfit: "crown", fur: "#d98b4a", belly: "#ffe0b0", pixel: true},
     {key: "reef", name: "Reef", blurb: "Bubbles rise when the CPU works", dark: true,
         window: "#04263a", surface: "#083850", ink: "#eafaff",
@@ -33,7 +33,7 @@ const themes = [
     {key: "hacker", name: "Hacker", blurb: "Green glow, falling code", dark: true,
         window: "#030a05", surface: "#081a0e", ink: "#c4ffd2",
         accent: "#39ff6a", mint: "#39e08a", blue: "#3f9bff", amber: "#ffc94a", violet: "#f5a3ff",
-        font: "VT323", weight: 400, numberScale: 1.3, chart: "scan", radius: 2, line: 1, shadow: 0, mono: true,
+        font: "VT323", weight: 400, numberScale: 1.3, headingScale: 1.3, chart: "scan", radius: 2, line: 1, shadow: 0, mono: true,
         scene: "hacker", outfit: "headphones", fur: "#2f8f52", belly: "#a6f5bd"},
     // Colours come from the desktop palette; MonitorWindow fills them in.
     {key: "system", name: "My desktop", blurb: "Follows your desktop's colors and font", system: true,
