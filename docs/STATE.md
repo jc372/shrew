@@ -1,6 +1,6 @@
 # State
 
-As of: 2026-11-30
+As of: 2026-12-08
 
 ## Working
 
@@ -33,6 +33,11 @@ App-menu launch and ARM64 native package installation remain unverified for
 
 ## In flight
 
+- Branch `themes` (2026-12-08) starts from `6e408b9`, the newest app code before the
+  Plasma widget merge on `release/0.1.1`. It adds seven themes, live scenes, the running
+  shrew, a side menu, and the Customize page. Checked offscreen on ARM64 with Vulkan and
+  software rendering. Motion costs about 7-8% of one core, against 3-4% held still.
+  Not yet tried in a live desktop session or on other machines.
 - The first public release has a portable archive and native Arch, Fedora,
   and Debian packages. The packages use the distro's Python, PySide6,
   and Qt Quick. The portable archive uses the installed dependencies.

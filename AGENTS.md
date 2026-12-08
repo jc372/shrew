@@ -18,6 +18,9 @@ context and read [project state](docs/STATE.md) before changing it.
   readings. Keep collectors bounded and run them without elevated privileges.
 - Widgets retains its own dashboard and collectors. Changes here do not
   modify its copies automatically.
+- Shrew is an app. This line of work carries no Plasma widget.
+- Scenes move only through `sceneClock` (24 fps, stopped when hidden, paused, or on battery in Auto).
+  Check digits stay distinct before adding a display font: Pixelify Sans made 5 look like 8.
 - AppStream, the desktop entry, the installed icon, and the Qt application
   must agree on `io.github.jc372.shrew`.
 
@@ -25,9 +28,13 @@ context and read [project state](docs/STATE.md) before changing it.
 
 - `src/shrew.py` — application entry point and asynchronous sample dispatch.
 - `src/ui/` — Qt Quick dashboard and components.
+- `src/ui/Themes.js` — every theme's palette, font, chart style, scene and outfit.
+- `src/ui/Backdrop.qml`, `src/ui/RunningShrew.qml` — animated scenes and the mascot.
+- `src/fonts/` — bundled display fonts with their OFL licenses.
 - `src/code/` — Linux data collectors and disk scanner.
 - `data/` — launcher, icon, and AppStream metadata.
 - `tests/smoke.py` — offscreen dashboard smoke test.
+- `tests/themes.py` — contrast, fonts and QML warnings for every theme and page.
 
 ## Tools and settings
 

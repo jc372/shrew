@@ -10,6 +10,21 @@ Shrew started as a dashboard in [Widgets](https://github.com/jc372/widgets).
 The standalone app has its own launcher, settings, and package. Widgets still
 ships its Plasma widget and GNOME extension.
 
+## Themes
+
+![The Customize page with seven themes](docs/shrew-themes.png)
+
+Open **Customize** to pick a world, or press Ctrl+T to flip through them. Burrow,
+Night Drive, Arcade, Reef, Comic and Hacker each have their own scene, chart
+style, lettering and shrew outfit. **My desktop** follows your desktop's colors.
+
+The shrew runs as hard as your CPU does, naps when it's idle, and lets you know
+when a sensor reaches its limit. Mix any background with any theme, or drag your
+own picture onto the window. Scenes hold still on battery unless you choose
+**Always** under Motion.
+
+These themes are in development builds after 0.1.1.
+
 ## Downloads
 
 Choose a package from [GitHub Releases](https://github.com/jc372/shrew/releases)
@@ -95,4 +110,5 @@ mkdir -p dist
 
 ## License
 
-MIT. See [LICENSE](LICENSE).
+MIT. See [LICENSE](LICENSE). The display fonts in `src/fonts/` are under the SIL Open
+Font License 1.1, with each font's license beside it.
