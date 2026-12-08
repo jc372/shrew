@@ -12,6 +12,8 @@ ColumnLayout {
     property color muted: "gray"
     property color track: "#333"
     property color barColor: "#73d9ac"
+    readonly property var host: ApplicationWindow.window
+    readonly property real corner: host && host.look ? host.look.radius : 8
     property int labelWidth: 150
     property int valueWidth: 90
     property int barHeight: 10
@@ -55,13 +57,13 @@ ColumnLayout {
             Rectangle {
                 Layout.fillWidth: true
                 implicitHeight: bars.barHeight
-                radius: height / 2
+                radius: Math.min(height / 2, bars.corner)
                 color: bars.track
                 Rectangle {
                     width: Math.max(row.modelData.fraction > 0 ? height : 0,
                                     parent.width * Math.max(0, Math.min(1, row.modelData.fraction || 0)))
                     height: parent.height
-                    radius: height / 2
+                    radius: Math.min(height / 2, bars.corner)
                     color: row.modelData.color || bars.barColor
                 }
             }
@@ -70,7 +72,7 @@ ColumnLayout {
                 Layout.maximumWidth: bars.valueWidth
                 horizontalAlignment: Text.AlignRight
                 text: row.modelData.text
-                color: row.modelData.color || bars.muted
+                color: bars.ink
                 elide: Text.ElideLeft
                 font.pixelSize: 12
                 textFormat: Text.PlainText

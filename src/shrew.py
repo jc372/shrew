@@ -10,7 +10,7 @@ import subprocess
 import sys
 
 from PySide6.QtCore import QProcess, QSettings, QTimer, QUrl, Qt
-from PySide6.QtGui import QFont, QGuiApplication, QIcon
+from PySide6.QtGui import QFont, QFontDatabase, QGuiApplication, QIcon
 from PySide6.QtQml import QQmlApplicationEngine
 
 BACKEND = Path(__file__).resolve().parent
@@ -28,7 +28,8 @@ class Dashboard:
         self.js_window = engine.newQObject(window)
         self.settings = QSettings('jc372', 'Shrew Standalone')
         self.jobs = {}
-        for key in ('startPage', 'processView', 'coreView', 'sensorView', 'hiddenSensors', 'refreshMs', 'aioEnabled', 'pumpSensorId'):
+        for key in ('startPage', 'processView', 'coreView', 'sensorView', 'hiddenSensors', 'refreshMs', 'aioEnabled', 'pumpSensorId',
+                    'theme', 'wallpaper', 'wallpaperPicture', 'outfit', 'motion'):
             saved = self.settings.value(key)
             if saved is not None:
                 try:
@@ -205,6 +206,9 @@ def create_window(app):
             app.styleHints().setColorScheme(
                 Qt.ColorScheme.Dark if scheme == 'prefer-dark' else Qt.ColorScheme.Light
             )
+
+    for font_file in sorted((BACKEND / 'fonts').glob('*.ttf')):
+        QFontDatabase.addApplicationFont(str(font_file))
 
     engine = QQmlApplicationEngine()
     engine.load(QUrl.fromLocalFile(str(BACKEND / 'ui/MonitorWindow.qml')))

@@ -80,7 +80,7 @@ Item {
 
         RowLayout {
             Layout.fillWidth: true
-            Button {
+            ActionButton {
                 text: qsTr("Up")
                 enabled: !diskMap.busy && Boolean(diskMap.result.parent)
                 onClicked: diskMap.request(diskMap.result.parent)
@@ -93,7 +93,7 @@ Item {
                 selectByMouse: true
                 onAccepted: diskMap.request(text)
             }
-            Button {
+            ActionButton {
                 text: diskMap.busy ? qsTr("Scanning…") : diskMap.result.path ? qsTr("Rescan") : qsTr("Scan")
                 enabled: !diskMap.busy
                 onClicked: diskMap.request(folder.text, true)

@@ -13,6 +13,9 @@ RowLayout {
     property color track: "#333"
     property color barColor: "#73d9ac"
     property int barAreaHeight: 140
+    readonly property var host: ApplicationWindow.window
+    readonly property var look: host && host.look ? host.look : ({})
+    readonly property bool notched: look.chart === "blocks" || look.chart === "scan"
 
     spacing: 6
 
@@ -37,14 +40,18 @@ RowLayout {
             Rectangle {
                 Layout.fillWidth: true
                 Layout.preferredHeight: chart.barAreaHeight
-                radius: 4
+                radius: Math.min(6, chart.look.radius || 0)
                 color: chart.track
                 Rectangle {
                     anchors.bottom: parent.bottom
                     width: parent.width
                     height: parent.height * Math.max(0, Math.min(1, column.modelData.fraction || 0))
-                    radius: 4
+                    radius: Math.min(6, chart.look.radius || 0)
                     color: column.modelData.color || chart.barColor
+                }
+                Repeater {   // equalizer notches
+                    model: chart.notched ? Math.floor(chart.barAreaHeight / 10) : 0
+                    Rectangle { required property int index; y: index * 10 + 8; width: parent.width; height: 2; color: chart.host.surface }
                 }
             }
             Label {

@@ -4,17 +4,18 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Controls.Material
 import QtQuick.Layouts
+import "Themes.js" as Themes
 import "Treemap.js" as Treemap
 
 ApplicationWindow {
     id: monitor
 
-    width: 1120
-    height: 780
+    width: 1240
+    height: 840
     minimumWidth: 680
     minimumHeight: 500
     title: qsTr("Shrew")
-    color: systemColors.window
+    color: look.system ? systemColors.window : look.window
     Material.theme: darkTheme ? Material.Dark : Material.Light
     Material.accent: accent
     Material.background: monitor.color
@@ -23,20 +24,69 @@ ApplicationWindow {
     SystemPalette { id: systemColors; colorGroup: SystemPalette.Active }
     TextEdit { id: clipboardHelper; visible: false }
 
-    readonly property bool darkTheme: luminance(systemColors.window) < luminance(systemColors.windowText)
-    readonly property color ink: systemColors.windowText
+    // Appearance, chosen on the Customize page. "theme" means: use the theme's own.
+    property string theme: "burrow"
+    property string wallpaper: "theme"     // theme, plain, picture, or a scene
+    property string wallpaperPicture: ""
+    property string outfit: "theme"
+    property string motion: "auto"         // auto (still on battery), on, off
+    readonly property var look: Themes.find(theme)
+    readonly property string shownOutfit: outfit === "theme" ? look.outfit : outfit
+    readonly property bool showsPicture: wallpaper === "picture" && picture.status === Image.Ready
+    readonly property string scene: wallpaper === "theme" || wallpaper === "picture" ? look.scene : wallpaper
+    function cycleTheme() {
+        const index = Themes.themes.findIndex(item => item.key === look.key)
+        setOption("theme", Themes.themes[(index + 1) % Themes.themes.length].key)
+    }
+
+    // One clock moves the scene and the shrew. It runs at 24 frames a second, faster with CPU load,
+    // and stops when nobody can see it.
+    readonly property bool moving: motion !== "off" && (motion === "on" || !batteryLive.onBattery)
+        && visible && visibility !== Window.Minimized && !paused
+    readonly property real cpuNow: cpuLoads.cpu || 0
+    property real energy: 0
+    property real sceneClock: 20
+    property real stride: 0.7
+    property real groundShift: 0
+    Timer {
+        property real last: 0
+        interval: 42
+        repeat: true
+        running: monitor.moving
+        onRunningChanged: last = 0
+        onTriggered: {
+            const now = Date.now(), seconds = last ? Math.min(0.2, (now - last) / 1000) : 0
+            last = now
+            const goal = monitor.napping ? 0 : 0.25 + 0.75 * Math.sqrt(monitor.cpuNow / 100)
+            monitor.energy += (goal - monitor.energy) * Math.min(1, seconds * 2)
+            monitor.sceneClock += seconds * (0.35 + 2.4 * monitor.energy * monitor.energy)
+            monitor.stride += seconds * 22 * monitor.energy
+            monitor.groundShift += seconds * 330 * monitor.energy
+        }
+    }
+    readonly property bool napping: cpuLoads.cpu != null && cpuNow < 2
+    readonly property string mood: cpuLoads.cpu == null ? qsTr("Waking up…") : hotSensors.length ? qsTr("Too hot!")
+        : napping ? qsTr("Napping") : cpuNow < 15 ? qsTr("Strolling") : cpuNow < 45 ? qsTr("Trotting")
+        : cpuNow < 75 ? qsTr("Running") : qsTr("Flat out!")
+
+    readonly property bool darkTheme: luminance(color) < luminance(ink)
+    readonly property color ink: look.system ? systemColors.windowText : look.ink
     readonly property color muted: blend(ink, color, 0.28)
-    readonly property color surface: blend(color, ink, darkTheme ? 0.065 : 0.025)
-    readonly property color alternateSurface: blend(surface, ink, darkTheme ? 0.045 : 0.035)
+    readonly property color surface: look.system ? blend(color, ink, darkTheme ? 0.065 : 0.025) : look.surface
+    readonly property color systemSurface: blend(systemColors.window, systemColors.windowText, 0.05)
+    readonly property color alternateSurface: blend(surface, ink, darkTheme ? 0.07 : 0.045)
     readonly property color borderColor: blend(surface, ink, darkTheme ? 0.17 : 0.20)
-    readonly property color accent: readableAccent(systemColors.highlight)
-    readonly property color mint: darkTheme ? "#73d9ac" : "#17664b"
-    readonly property color blue: darkTheme ? "#94c5ff" : "#235da5"
-    readonly property color amber: darkTheme ? "#f6ca79" : "#805500"
-    readonly property color violet: darkTheme ? "#c7b0ff" : "#6643a1"
+    // Panel outlines: themes with thick lines draw them in ink (light) or a strong tint (dark).
+    readonly property color panelLine: look.line < 2 ? borderColor : darkTheme ? blend(surface, ink, 0.35) : ink
+    readonly property color accent: look.system ? readableAccent(systemColors.highlight) : look.accent
+    readonly property color mint: look.mint || (darkTheme ? "#73d9ac" : "#17664b")
+    readonly property color blue: look.blue || (darkTheme ? "#94c5ff" : "#235da5")
+    readonly property color amber: look.amber || (darkTheme ? "#f6ca79" : "#805500")
+    readonly property color violet: look.violet || (darkTheme ? "#c7b0ff" : "#6643a1")
+    // Status colours mean the same thing in every theme.
     readonly property color heatGreen: darkTheme ? "#71da88" : "#276837"
     readonly property color heatYellow: darkTheme ? "#f4d35e" : "#795600"
-    readonly property color heatRed: darkTheme ? "#ff747b" : "#a62331"
+    readonly property color heatRed: darkTheme ? "#ff8087" : "#a62331"
 
     function luminance(color) {
         const linear = value => value <= 0.04045 ? value / 12.92 : Math.pow((value + 0.055) / 1.055, 2.4)
@@ -61,9 +111,9 @@ ApplicationWindow {
     }
 
     // Pages, in tab order. The keys are what the "Open on" option stores.
-    readonly property var pageKeys: ["overview", "processes", "cpu", "gpu", "power", "storage", "diskmap", "network", "sensors", "system", "aio"]
+    readonly property var pageKeys: ["overview", "processes", "cpu", "gpu", "power", "storage", "diskmap", "network", "sensors", "system", "aio", "customize"]
     readonly property var pageTitles: [qsTr("Overview"), qsTr("Processes"), qsTr("CPU & Memory"), qsTr("GPU"), qsTr("Power"),
-        qsTr("Storage"), qsTr("Disk Map"), qsTr("Network"), qsTr("Sensors"), qsTr("System"), qsTr("AIO")]
+        qsTr("Storage"), qsTr("Disk Map"), qsTr("Network"), qsTr("Sensors"), qsTr("System"), qsTr("AIO"), qsTr("Customize")]
     readonly property int overviewPage: 0
     readonly property int processesPage: 1
     readonly property int cpuPage: 2
@@ -75,13 +125,14 @@ ApplicationWindow {
     readonly property int sensorsPage: 8
     readonly property int systemPage: 9
     readonly property int aioPage: 10
+    readonly property int customizePage: 11
     // Pages whose sample needs --details (mounts, disk models, interface state).
     readonly property bool needsDetails: page === storagePage || page === networkPage
     readonly property var tabs: pageKeys.map((key, index) => ({key: key, title: pageTitles[index], page: index}))
         .filter(tab => (tab.page !== powerPage || hasBattery) && (tab.page !== aioPage || aioEnabled))
     function pageIndex(key) { return Math.max(0, pageKeys.indexOf(key)) }
 
-    // View options, saved in the widget's configuration by main.qml.
+    // View options, saved by shrew.py.
     property string startPage: "overview"
     property string processView: "heatmap"
     property string coreView: "bars"
@@ -414,7 +465,7 @@ ApplicationWindow {
     }
 
     function loadColor(fraction) {
-        return fraction >= 0.9 ? heatRed : fraction >= 0.6 ? heatYellow : mint
+        return fraction >= 0.9 ? heatRed : fraction >= 0.6 ? heatYellow : heatGreen
     }
 
     function elapsed(seconds) {
@@ -549,9 +600,8 @@ ApplicationWindow {
         }
     }
 
-    readonly property var heatColors: darkTheme
-        ? ["#203e57", "#235667", "#316455", "#7d592b", "#a3443d", "#ac3043"]
-        : ["#d4e5f6", "#c0e2e9", "#bbe0ce", "#ecd4a6", "#efb2a4", "#efa0ab"]
+    // One hue, quiet to strong, kept dark (or light) enough for ink on top.
+    readonly property var heatColors: [0.08, 0.15, 0.22, 0.29, 0.36, 0.43].map(weight => blend(surface, accent, weight))
     readonly property var heatRows: {
         const key = heatmapMetric
         const rows = filteredProcesses.filter(row => row[key] > 0)
@@ -564,8 +614,13 @@ ApplicationWindow {
         return shown
     }
 
-    readonly property int cardColumns: width >= 1000 ? 3 : 2
-    readonly property int tileColumns: width >= 1000 ? 4 : width >= 760 ? 3 : 2
+    readonly property bool wideMenu: width >= 960
+    readonly property int menuWidth: wideMenu ? 196 : 64
+    readonly property real room: width - menuWidth
+    readonly property int cardColumns: room >= 900 ? 3 : 2
+    readonly property int tileColumns: room >= 900 ? 4 : room >= 720 ? 3 : 2
+
+    Shortcut { sequence: "Ctrl+T"; onActivated: monitor.cycleTheme() }
 
     Shortcut {
         sequence: "Ctrl+F"
@@ -576,10 +631,20 @@ ApplicationWindow {
     }
 
     component Heading: Label {
+        property real size: 18
+        property real fontScale: monitor.look.headingScale || 1
         color: monitor.ink
-        font.pixelSize: 17
-        font.weight: Font.DemiBold
+        font.pixelSize: Math.round(size * fontScale)
+        font.family: monitor.look.font || Application.font.family
+        font.weight: monitor.look.weight
+        font.variableAxes: ({wght: monitor.look.weight})
         textFormat: Text.PlainText
+    }
+
+    // A large reading in the theme's display font.
+    component Figure: Heading {
+        size: 28
+        fontScale: monitor.look.numberScale
     }
 
     component Caption: Label {
@@ -592,28 +657,48 @@ ApplicationWindow {
         property alias text: sectionHeading.text
         Layout.fillWidth: true
         Layout.topMargin: 8
-        Heading { id: sectionHeading; font.pixelSize: 15; Layout.fillWidth: true; elide: Text.ElideRight }
+        Heading { id: sectionHeading; size: 15; Layout.fillWidth: true; elide: Text.ElideRight }
     }
 
     component Panel: Rectangle {
+        id: panel
+        property bool raised: false
         color: monitor.surface
-        border.color: monitor.borderColor
-        radius: 12
+        border.color: monitor.panelLine
+        border.width: monitor.look.line
+        radius: monitor.look.radius
         Layout.fillWidth: true
+
+        Rectangle {   // hard drop shadow, for the themes that have one
+            visible: panel.raised && monitor.look.shadow > 0
+            z: -1
+            x: monitor.look.shadow
+            y: monitor.look.shadow
+            width: parent.width
+            height: parent.height
+            radius: parent.radius
+            color: monitor.darkTheme ? "#000000" : monitor.ink
+        }
     }
 
     component Meter: Rectangle {
+        id: meter
         property real fraction: 0
         property color fillColor: monitor.mint
-        implicitHeight: 5
-        radius: 3
+        implicitHeight: 8
+        radius: Math.min(height / 2, monitor.look.radius)
         color: monitor.borderColor
 
         Rectangle {
             width: parent.width * Math.max(0, Math.min(1, parent.fraction))
             height: parent.height
-            radius: 3
+            radius: parent.radius
             color: parent.fillColor
+            Behavior on width { enabled: monitor.moving; NumberAnimation { duration: 350; easing.type: Easing.OutCubic } }
+        }
+        Repeater {   // notches turn the bar into blocks
+            model: monitor.look.chart === "blocks" || monitor.look.chart === "scan" ? Math.max(0, Math.floor(meter.width / 10)) : 0
+            Rectangle { required property int index; x: index * 10 + 8; width: 2; height: meter.height; color: monitor.surface }
         }
     }
 
@@ -627,7 +712,7 @@ ApplicationWindow {
         property color valueColor: monitor.ink
         property real fraction: -1
         Layout.preferredWidth: 1
-        implicitHeight: 80
+        implicitHeight: 88
         ToolTip.visible: tileHover.hovered && (tileValue.truncated || tileNote.truncated)
         ToolTip.text: [label, value, note].filter(Boolean).join("\n")
         HoverHandler { id: tileHover }
@@ -642,8 +727,10 @@ ApplicationWindow {
                 Layout.fillWidth: true
                 text: tile.value || "—"
                 color: tile.valueColor
-                font.pixelSize: 17
-                font.weight: Font.DemiBold
+                font.pixelSize: Math.round(18 * monitor.look.numberScale)
+                font.family: monitor.look.font || Application.font.family
+                font.weight: monitor.look.weight
+        font.variableAxes: ({wght: monitor.look.weight})
                 elide: Text.ElideRight
                 textFormat: Text.PlainText
             }
@@ -673,7 +760,7 @@ ApplicationWindow {
             anchors.margins: 12
             spacing: 5
             Caption { Layout.fillWidth: true; elide: Text.ElideRight; text: thermal.label }
-            Heading { text: monitor.temperature(thermal.reading); font.pixelSize: 25; color: thermal.statusColor }
+            Figure { text: monitor.temperature(thermal.reading); size: 25; color: thermal.statusColor }
             Meter {
                 Layout.fillWidth: true
                 visible: thermal.limit > 0 && thermal.reading != null
@@ -720,6 +807,7 @@ ApplicationWindow {
         property color accent: monitor.mint
         property color secondaryAccent: monitor.violet
         property real maxValue: 100
+        property var format: monitor.percent
         property int chartHeight: 110
         Layout.preferredWidth: 1
         implicitHeight: chartBody.implicitHeight + 24
@@ -733,8 +821,9 @@ ApplicationWindow {
             spacing: 4
             RowLayout {
                 Layout.fillWidth: true
-                Caption { text: chartBox.label; color: chartBox.accent; font.weight: Font.DemiBold; Layout.fillWidth: true; elide: Text.ElideRight }
-                Label { text: chartBox.value; color: monitor.ink; font.pixelSize: 15; font.weight: Font.DemiBold; textFormat: Text.PlainText }
+                Rectangle { implicitWidth: 9; implicitHeight: 9; radius: Math.min(5, monitor.look.radius); color: chartBox.accent }
+                Caption { text: chartBox.label; color: monitor.ink; font.weight: Font.DemiBold; Layout.fillWidth: true; elide: Text.ElideRight }
+                Figure { text: chartBox.value; size: 15 }
             }
             Trend {
                 Layout.fillWidth: true
@@ -746,6 +835,7 @@ ApplicationWindow {
                 secondaryInk: chartBox.secondaryAccent
                 gridColor: monitor.borderColor
                 ceiling: chartBox.maxValue
+                format: chartBox.format
             }
             Caption {
                 text: chartBox.note || " "
@@ -771,10 +861,13 @@ ApplicationWindow {
         signal secondaryClicked()
         property color accent: monitor.mint
         property real maxValue: 100
-        implicitHeight: 228
+        property string icon
+        property var format: monitor.percent
+        raised: true
+        implicitHeight: 236
         Layout.preferredWidth: 1
         border.color: cardTarget.containsMouse || metricAction.hovered || extraAction.hovered
-            ? metric.accent : monitor.borderColor
+            ? metric.accent : monitor.panelLine
 
         MouseArea {
             id: cardTarget
@@ -788,10 +881,21 @@ ApplicationWindow {
             anchors.fill: parent
             anchors.margins: 15
             spacing: 4
-            Caption { text: metric.label; color: metric.accent; font.weight: Font.DemiBold; Layout.fillWidth: true; elide: Text.ElideRight }
             RowLayout {
                 Layout.fillWidth: true
-                Heading { text: metric.value; font.pixelSize: 27; elide: Text.ElideRight; Layout.maximumWidth: metric.width - 30 }
+                spacing: 9
+                Rectangle {
+                    implicitWidth: 28
+                    implicitHeight: 28
+                    radius: Math.min(9, monitor.look.radius)
+                    color: metric.accent
+                    PageIcon { anchors.centerIn: parent; width: 18; height: 18; name: metric.icon; ink: monitor.surface }
+                }
+                Caption { text: metric.label; color: monitor.ink; font.pixelSize: 13; font.weight: Font.DemiBold; Layout.fillWidth: true; elide: Text.ElideRight }
+            }
+            RowLayout {
+                Layout.fillWidth: true
+                Figure { text: metric.value; size: 29; elide: Text.ElideRight; Layout.maximumWidth: metric.width - 30 }
                 Caption { text: metric.valueLabel; Layout.fillWidth: true; elide: Text.ElideRight }
             }
             Caption { text: metric.subtitle; Layout.fillWidth: true; elide: Text.ElideRight }
@@ -806,6 +910,7 @@ ApplicationWindow {
                 secondaryInk: metric.secondaryAccent
                 gridColor: monitor.borderColor
                 ceiling: metric.maxValue
+                format: metric.format
             }
             RowLayout {
                 Layout.fillWidth: true
@@ -849,7 +954,7 @@ ApplicationWindow {
 
             RowLayout {
                 Layout.fillWidth: true
-                Heading { text: detail.label; font.pixelSize: 14; Layout.fillWidth: true; elide: Text.ElideRight }
+                Heading { text: detail.label; size: 14; Layout.fillWidth: true; elide: Text.ElideRight }
                 Label { text: detail.value; color: detail.valueColor; textFormat: Text.PlainText }
             }
             Caption { visible: detail.note.length > 0; text: detail.note; Layout.fillWidth: true; wrapMode: Text.Wrap }
@@ -866,7 +971,7 @@ ApplicationWindow {
         signal picked(string key)
         implicitWidth: switchRow.implicitWidth + 4
         implicitHeight: 32
-        radius: 8
+        radius: Math.min(8, monitor.look.radius)
         color: monitor.surface
         border.color: monitor.borderColor
         Row {
@@ -885,7 +990,7 @@ ApplicationWindow {
                     Accessible.name: modelData.title
                     Accessible.checked: selected
                     background: Rectangle {
-                        radius: 6
+                        radius: Math.min(6, monitor.look.radius)
                         color: segment.selected ? monitor.accent
                             : segment.hovered ? monitor.alternateSurface : "transparent"
                     }
@@ -964,6 +1069,171 @@ ApplicationWindow {
         }
     }
 
+    // CPU at a glance: its history is the hills, and the shrew runs as hard as the CPU does.
+    component Hero: Panel {
+        id: hero
+        objectName: "hero"
+        raised: true
+        implicitHeight: 264
+        readonly property bool still: !monitor.moving
+
+        Backdrop {
+            anchors.fill: parent
+            anchors.margins: monitor.look.line
+            radius: Math.max(0, hero.radius - monitor.look.line)
+            scene: monitor.scene
+            clock: monitor.sceneClock
+            plainTop: monitor.blend(monitor.surface, monitor.accent, 0.10)
+            plainBottom: monitor.blend(monitor.surface, monitor.accent, 0.30)
+        }
+        Trend {
+            anchors.left: card.right
+            anchors.right: parent.right
+            anchors.bottom: ground.top
+            anchors.leftMargin: 14
+            anchors.rightMargin: monitor.look.line
+            height: parent.height - ground.height - 40
+            samples: monitor.trends.cpu || []
+            ink: monitor.accent
+            grid: false
+            format: monitor.percent
+        }
+        Rectangle {
+            id: ground
+            anchors.left: parent.left
+            anchors.right: parent.right
+            anchors.bottom: parent.bottom
+            anchors.margins: monitor.look.line
+            height: 34
+            bottomLeftRadius: Math.max(0, hero.radius - monitor.look.line)
+            bottomRightRadius: bottomLeftRadius
+            color: monitor.blend(monitor.surface, monitor.accent, 0.16)
+            clip: true
+            Rectangle { width: parent.width; height: 3; color: monitor.accent }
+            Repeater {
+                model: Math.ceil(ground.width / 70) + 1
+                Rectangle {
+                    required property int index
+                    x: index * 70 - monitor.groundShift % 70
+                    y: 16
+                    width: 30
+                    height: 5
+                    radius: Math.min(3, monitor.look.radius)
+                    color: monitor.accent
+                    opacity: 0.6
+                }
+            }
+        }
+        RunningShrew {
+            id: runner
+            property real hop: 0
+            width: 156
+            height: 108
+            x: card.x + card.width + (hero.width - card.x - card.width) * 0.46 - width / 2
+            y: ground.y - height + 11 - hop
+            stride: monitor.stride
+            effort: monitor.napping ? 0 : hero.still ? 0.5 : monitor.energy
+            asleep: monitor.napping
+            hot: monitor.hotSensors.length > 0
+            pixel: Boolean(monitor.look.pixel)
+            outfit: monitor.shownOutfit
+            fur: monitor.look.fur
+            belly: monitor.look.belly
+            outline: monitor.look.chart === "comic" ? monitor.ink : "transparent"
+            SequentialAnimation {
+                id: jump
+                NumberAnimation { target: runner; property: "hop"; to: 62; duration: 230; easing.type: Easing.OutQuad }
+                NumberAnimation { target: runner; property: "hop"; to: 0; duration: 260; easing.type: Easing.InQuad }
+                PauseAnimation { duration: 500 }
+            }
+            HoverHandler { cursorShape: Qt.PointingHandCursor }
+            TapHandler { onTapped: jump.restart() }
+        }
+        Rectangle {
+            visible: jump.running || monitor.napping || runner.hot
+            x: runner.x + runner.width - 18
+            y: runner.y - 8
+            width: bubble.implicitWidth + 18
+            height: bubble.implicitHeight + 8
+            radius: Math.min(height / 2, monitor.look.radius)
+            color: monitor.surface
+            border.color: monitor.panelLine
+            border.width: monitor.look.line
+            Heading { id: bubble; anchors.centerIn: parent; size: 15; text: jump.running ? qsTr("Squeak!") : runner.hot ? qsTr("Phew!") : qsTr("zzz") }
+        }
+        Rectangle {
+            id: card
+            x: 14
+            y: 14
+            width: 246
+            height: ground.y - 26
+            radius: Math.max(0, hero.radius - 5)
+            color: Qt.alpha(monitor.surface, 0.95)
+            border.color: monitor.panelLine
+            border.width: monitor.look.line
+            ColumnLayout {
+                anchors.fill: parent
+                anchors.margins: 14
+                anchors.bottomMargin: 10
+                spacing: 2
+                RowLayout {
+                    Layout.fillWidth: true
+                    Heading { text: qsTr("CPU"); Layout.fillWidth: true }
+                    Heading { text: monitor.mood; color: monitor.hotSensors.length ? monitor.heatRed : monitor.ink }
+                }
+                Figure { text: monitor.percent(monitor.cpuLoads.cpu); size: 54; Layout.fillWidth: true; fontSizeMode: Text.HorizontalFit; minimumPixelSize: 28 }
+                Caption {
+                    Layout.fillWidth: true
+                    elide: Text.ElideRight
+                    text: [monitor.cpuTemperature ? monitor.temperature(monitor.cpuTemperature.value) : "",
+                        monitor.busiestCore === null ? qsTr("Waiting for CPU samples")
+                            : qsTr("Busiest core %1").arg(monitor.percent(monitor.busiestCore))].filter(Boolean).join(" · ")
+                }
+                Item { Layout.fillHeight: true }
+                RowLayout {
+                    Layout.fillWidth: true
+                    ActionButton { text: qsTr("Top processes"); Layout.fillWidth: true; onClicked: monitor.openProcesses("cpu", monitor.processView === "heatmap") }
+                    ActionButton { text: qsTr("Cores"); onClicked: monitor.page = monitor.cpuPage }
+                }
+            }
+        }
+    }
+
+    // A labelled row of choices on the Customize page.
+    component Choice: Panel {
+        id: choice
+        property string label
+        property string note
+        property var options: []
+        property string current
+        signal picked(string key)
+        implicitHeight: choiceBody.implicitHeight + 28
+        ColumnLayout {
+            id: choiceBody
+            anchors.left: parent.left
+            anchors.right: parent.right
+            anchors.top: parent.top
+            anchors.margins: 14
+            spacing: 8
+            Heading { text: choice.label; size: 16 }
+            Flow {
+                Layout.fillWidth: true
+                spacing: 8
+                Repeater {
+                    model: choice.options
+                    ActionButton {
+                        required property var modelData
+                        text: modelData.title
+                        selected: choice.current === modelData.key
+                        Accessible.checked: selected
+                        onClicked: choice.picked(modelData.key)
+                    }
+                }
+            }
+            Caption { visible: choice.note !== ""; text: choice.note; Layout.fillWidth: true; wrapMode: Text.Wrap }
+        }
+    }
+
     component PageScroll: ScrollView {
         id: scroller
         contentWidth: availableWidth
@@ -976,126 +1246,158 @@ ApplicationWindow {
         }
     }
 
+    // ── Background and menu ──────────────────────────────────────────────────────────
+    Backdrop {
+        anchors.fill: parent
+        visible: monitor.scene !== "plain" && !monitor.showsPicture
+        scene: visible ? monitor.scene : "plain"
+        clock: monitor.sceneClock
+        distant: true
+    }
+    Image {
+        id: picture
+        anchors.fill: parent
+        visible: monitor.showsPicture
+        source: monitor.wallpaper === "picture" ? monitor.wallpaperPicture : ""
+        sourceSize.width: 2560
+        fillMode: Image.PreserveAspectCrop
+        asynchronous: true
+    }
+    Rectangle {   // keeps text readable over any scene or picture
+        anchors.fill: parent
+        color: monitor.color
+        opacity: monitor.showsPicture || monitor.wallpaper !== "theme" ? 0.84 : 0.66
+    }
+    DropArea {
+        anchors.fill: parent
+        onDropped: drop => {
+            const file = drop.urls.find(url => /\.(png|jpe?g|webp|bmp|svg)$/i.test(String(url)))
+            if (file)
+                monitor.usePicture(file)
+        }
+    }
+    function usePicture(file) {
+        setOption("wallpaperPicture", String(file))
+        setOption("wallpaper", "picture")
+    }
+
+    Rectangle {
+        id: menu
+        width: monitor.menuWidth
+        height: parent.height
+        color: Qt.alpha(monitor.surface, 0.94)
+        Rectangle { anchors.right: parent.right; width: monitor.look.line; height: parent.height; color: monitor.panelLine }
+
+        ColumnLayout {
+            anchors.fill: parent
+            anchors.margins: 10
+            spacing: 8
+            RowLayout {
+                Layout.fillWidth: true
+                Layout.topMargin: 6
+                spacing: 8
+                ShrewIcon {
+                    Layout.preferredWidth: 40
+                    Layout.preferredHeight: 40
+                    cpu: monitor.cpuLoads.cpu == null ? -1 : monitor.cpuLoads.cpu / 100
+                    memory: monitor.mem.MemTotal ? monitor.memoryPercent / 100 : -1
+                    hot: monitor.hotSensors.length > 0
+                    ink: monitor.ink
+                    activityColor: monitor.accent
+                    alert: monitor.heatRed
+                }
+                ColumnLayout {
+                    visible: monitor.wideMenu
+                    spacing: 0
+                    Figure { text: qsTr("Shrew"); size: 24 }
+                    Caption {
+                        font.pixelSize: 11
+                        color: monitor.paused || monitor.sampleFailed ? monitor.heatYellow : monitor.muted
+                        text: monitor.paused ? qsTr("Paused") : monitor.sampleFailed ? qsTr("Stale")
+                            : monitor.snapshot.time ? qsTr("Live · %1 s").arg(monitor.refreshMs / 1000) : qsTr("Connecting…")
+                    }
+                }
+            }
+            ListView {
+                id: menuList
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                Layout.topMargin: 4
+                clip: true
+                spacing: 2
+                boundsBehavior: Flickable.StopAtBounds
+                model: monitor.tabs
+                delegate: AbstractButton {
+                    id: entry
+                    required property var modelData
+                    readonly property bool current: monitor.page === modelData.page
+                    width: menuList.width
+                    height: 38
+                    hoverEnabled: true
+                    Accessible.role: Accessible.PageTab
+                    Accessible.name: modelData.title
+                    Accessible.selected: current
+                    ToolTip.visible: hovered && !monitor.wideMenu
+                    ToolTip.text: modelData.title
+                    onClicked: monitor.page = modelData.page
+                    background: Rectangle {
+                        radius: Math.min(12, monitor.look.radius)
+                        color: entry.current ? monitor.accent : entry.hovered ? monitor.alternateSurface : "transparent"
+                        border.width: entry.visualFocus ? 2 : 0
+                        border.color: monitor.ink
+                    }
+                    contentItem: Item {
+                        PageIcon {
+                            x: 6
+                            anchors.verticalCenter: parent.verticalCenter
+                            name: entry.modelData.key
+                            ink: entry.current ? monitor.surface : monitor.ink
+                        }
+                        Label {
+                            visible: monitor.wideMenu
+                            x: 36
+                            anchors.verticalCenter: parent.verticalCenter
+                            text: entry.modelData.title
+                            textFormat: Text.PlainText
+                            color: entry.current ? monitor.surface : monitor.ink
+                            font.pixelSize: 14
+                            font.weight: entry.current ? Font.DemiBold : Font.Normal
+                        }
+                    }
+                }
+            }
+            ViewSwitch {
+                visible: monitor.wideMenu
+                Layout.fillWidth: true
+                Accessible.name: qsTr("Sampling interval")
+                options: [1000, 2000, 5000].map(ms => ({key: String(ms), title: qsTr("%1 s").arg(ms / 1000)}))
+                current: String(monitor.refreshMs)
+                onPicked: key => monitor.setOption("refreshMs", Number(key))
+            }
+            ActionButton {
+                Layout.fillWidth: true
+                leftPadding: 4
+                rightPadding: 4
+                Accessible.name: monitor.paused ? qsTr("Resume") : qsTr("Pause")
+                text: monitor.wideMenu ? Accessible.name : ""
+                selected: monitor.paused
+                onClicked: monitor.paused = !monitor.paused
+                PageIcon {
+                    visible: !monitor.wideMenu
+                    anchors.centerIn: parent
+                    name: monitor.paused ? "play" : "pause"
+                    ink: monitor.paused ? monitor.surface : monitor.ink
+                }
+            }
+        }
+    }
+
     ColumnLayout {
         objectName: "monitorContent"
         anchors.fill: parent
-        anchors.margins: 24
+        anchors.margins: 20
+        anchors.leftMargin: monitor.menuWidth + 20
         spacing: 14
-
-        RowLayout {
-            Layout.fillWidth: true
-            ShrewIcon {
-                Layout.preferredWidth: 40
-                Layout.preferredHeight: 40
-                cpu: monitor.cpuLoads.cpu == null ? -1 : monitor.cpuLoads.cpu / 100
-                memory: monitor.mem.MemTotal ? monitor.memoryPercent / 100 : -1
-                hot: monitor.hotSensors.length > 0
-                ink: monitor.ink
-                activityColor: monitor.accent
-                alert: monitor.heatRed
-            }
-            ColumnLayout {
-                Layout.fillWidth: true
-                spacing: 3
-                Heading { text: qsTr("Shrew"); font.pixelSize: 30 }
-                Caption {
-                    Layout.fillWidth: true
-                    elide: Text.ElideRight
-                    text: monitor.snapshot.kernel
-                        ? [monitor.snapshot.model, monitor.snapshot.arch, "Linux " + monitor.snapshot.kernel].filter(Boolean).join("  ·  ")
-                        : qsTr("Reading system metrics…")
-                }
-            }
-            ComboBox {
-                Accessible.name: qsTr("Sampling interval")
-                model: [qsTr("1 second"), qsTr("2 seconds"), qsTr("5 seconds")]
-                currentIndex: Math.max(0, [1000, 2000, 5000].indexOf(monitor.refreshMs))
-                onActivated: index => monitor.setOption("refreshMs", [1000, 2000, 5000][index])
-            }
-            Button {
-                text: qsTr("View")
-                onClicked: viewMenu.open()
-                Menu {
-                    id: viewMenu
-                    y: parent.height
-                    Menu {
-                        title: qsTr("Open on")
-                        Repeater {
-                            model: monitor.tabs.filter(tab => tab.key !== "diskmap")
-                            MenuItem {
-                                required property var modelData
-                                text: modelData.title.replace("&", "&&")
-                                checkable: true
-                                checked: monitor.startPage === modelData.key
-                                onTriggered: monitor.setOption("startPage", modelData.key)
-                            }
-                        }
-                    }
-                    Menu {
-                        title: qsTr("Processes")
-                        Repeater {
-                            model: [{key: "heatmap", title: qsTr("Heatmap")}, {key: "list", title: qsTr("List")}]
-                            MenuItem {
-                                required property var modelData
-                                text: modelData.title
-                                checkable: true
-                                checked: monitor.processView === modelData.key
-                                onTriggered: {
-                                    monitor.setOption("processView", modelData.key)
-                                    monitor.processHeatmap = modelData.key === "heatmap"
-                                }
-                            }
-                        }
-                    }
-                    Menu {
-                        title: qsTr("CPU cores")
-                        Repeater {
-                            model: [{key: "bars", title: qsTr("Bars")}, {key: "graphs", title: qsTr("Graphs")}]
-                            MenuItem {
-                                required property var modelData
-                                text: modelData.title
-                                checkable: true
-                                checked: monitor.coreView === modelData.key
-                                onTriggered: monitor.setOption("coreView", modelData.key)
-                            }
-                        }
-                    }
-                    Menu {
-                        title: qsTr("Temperatures")
-                        Repeater {
-                            model: [{key: "bars", title: qsTr("Bars")}, {key: "list", title: qsTr("Cards")}]
-                            MenuItem {
-                                required property var modelData
-                                text: modelData.title
-                                checkable: true
-                                checked: monitor.sensorView === modelData.key
-                                onTriggered: monitor.setOption("sensorView", modelData.key)
-                            }
-                        }
-                    }
-                }
-            }
-            Button {
-                text: monitor.paused ? qsTr("Resume") : qsTr("Pause")
-                onClicked: monitor.paused = !monitor.paused
-            }
-        }
-
-        TabBar {
-            id: tabBar
-            Layout.fillWidth: true
-            currentIndex: Math.max(0, monitor.tabs.findIndex(tab => tab.page === monitor.page))
-            Repeater {
-                model: monitor.tabs
-                // Tabs keep their natural width and the bar scrolls sideways when they don't fit.
-                TabButton {
-                    required property var modelData
-                    text: modelData.title.replace("&", "&&")
-                    width: Math.max(implicitWidth + 8, (monitor.width - 48) / monitor.tabs.length)
-                    onClicked: monitor.page = modelData.page
-                }
-            }
-        }
 
         Caption {
             Layout.fillWidth: true
@@ -1116,35 +1418,128 @@ ApplicationWindow {
             // ── Overview ──────────────────────────────────────────────────────────────
             PageScroll {
                 ColumnLayout {
-                    width: parent.width
+                    width: parent.width - monitor.look.shadow
                     spacing: 12
 
-                    Panel {
-                        visible: monitor.overviewFacts.length > 0
-                        implicitHeight: factsBody.implicitHeight + 24
-                        ColumnLayout {
-                            id: factsBody
-                            anchors.left: parent.left
-                            anchors.right: parent.right
-                            anchors.top: parent.top
-                            anchors.margins: 12
-                            spacing: 6
-                            RowLayout {
-                                Layout.fillWidth: true
-                                Caption { text: qsTr("This computer"); color: monitor.accent; font.weight: Font.DemiBold; Layout.fillWidth: true }
-                                ToolButton {
-                                    implicitHeight: 28
-                                    text: qsTr("System details") + " →"
-                                    font.pixelSize: 12
-                                    onClicked: monitor.page = monitor.systemPage
-                                }
+                    Hero {}
+
+                    GridLayout {
+                        Layout.fillWidth: true
+                        columns: monitor.cardColumns
+                        uniformCellWidths: true
+                        columnSpacing: 12
+                        rowSpacing: 12
+
+                        Metric {
+                            icon: "memory"
+                            label: qsTr("Memory")
+                            value: monitor.mem.MemTotal ? monitor.amount(monitor.memoryUsed) : "—"
+                            valueLabel: monitor.mem.MemTotal ? qsTr("of %1").arg(monitor.amount(monitor.mem.MemTotal)) : ""
+                            subtitle: monitor.mem.MemTotal ? qsTr("%1 used · %2 cache")
+                                .arg(monitor.percent(monitor.memoryPercent)).arg(monitor.amount(monitor.memoryCache)) : ""
+                            series: monitor.trends.memory || []
+                            accent: monitor.blue
+                            actionLabel: qsTr("Memory heatmap")
+                            secondaryActionLabel: qsTr("Details")
+                            onClicked: monitor.openProcesses("rss", true)
+                            onSecondaryClicked: monitor.page = monitor.cpuPage
+                        }
+                        Repeater {
+                            model: monitor.graphics
+                            Metric {
+                                id: gpuCard
+                                required property var modelData
+                                readonly property var gpu: modelData
+                                readonly property var history: monitor.graphicsTrends[gpu.id] || {}
+                                readonly property bool hasBusy: gpu.busy !== null
+                                readonly property var activity: history.active || []
+                                icon: "gpu"
+                            format: hasBusy || activity.length ? monitor.percent : value => value.toFixed(0) + " MHz"
+                            label: monitor.graphics.length > 1 ? qsTr("GPU · %1").arg(gpu.name) : qsTr("GPU")
+                                value: hasBusy ? monitor.percent(gpu.busy)
+                                    : activity.length ? monitor.percent(activity[activity.length - 1])
+                                    : gpu.clock !== null ? gpu.clock.toFixed(0) + " MHz" : "—"
+                                valueLabel: hasBusy ? qsTr("busy") : activity.length ? qsTr("above idle clock") : ""
+                                subtitle: [monitor.graphics.length > 1 ? "" : gpu.name,
+                                    gpu.clock === null ? "" : gpu.clock.toFixed(0) + " MHz",
+                                    gpu.temp === null ? "" : monitor.temperature(gpu.temp)].filter(Boolean).join(" · ")
+                                series: hasBusy ? history.busy || [] : activity.length ? activity : history.clock || []
+                                maxValue: hasBusy || activity.length ? 100 : Math.max(1, gpu.maxClock || 0, ...series)
+                                accent: monitor.violet
+                                actionLabel: qsTr("GPU details")
+                                onClicked: monitor.page = monitor.gpuPage
                             }
-                            InfoGrid {
-                                Layout.fillWidth: true
-                                pairs: monitor.width >= 1000 ? 2 : 1
-                                labelWidth: 70
-                                rows: monitor.overviewFacts
-                            }
+                        }
+                        Metric {
+                            visible: monitor.hasBattery
+                            readonly property var live: monitor.batteryLive
+                            icon: "power"
+                            format: value => value.toFixed(1) + " W"
+                            label: qsTr("Battery")
+                            value: monitor.percent(live.percentage)
+                            valueLabel: monitor.batteryStateText(live)
+                            subtitle: monitor.batteryProblem !== "" ? qsTr("Readings look frozen")
+                                : [live.watts === undefined || live.watts === null ? ""
+                                    : (live.onBattery ? qsTr("Drawing %1 W") : qsTr("%1 W")).arg(live.watts.toFixed(1)),
+                                   live.temperature != null ? monitor.temperature(live.temperature) : "",
+                                   monitor.batteryTimeText(live)].filter(Boolean).join(" · ")
+                            fraction: live.percentage === undefined || live.percentage === null ? -1 : live.percentage / 100
+                            series: monitor.trends.batteryWatts || []
+                            maxValue: Math.max(10, ...series)
+                            accent: monitor.amber
+                            actionLabel: qsTr("Power")
+                            onClicked: monitor.page = monitor.powerPage
+                        }
+                        Metric {
+                            icon: "storage"
+                            format: monitor.rate
+                            label: qsTr("Disk activity")
+                            value: monitor.rate(monitor.total(monitor.physicalDisks, "down"))
+                            valueLabel: qsTr("read")
+                            subtitle: [qsTr("%1 write").arg(monitor.rate(monitor.total(monitor.physicalDisks, "up"))), monitor.driveHealth]
+                                .filter(Boolean).join(" · ")
+                            series: monitor.trends.diskRead || []
+                            secondarySeries: monitor.trends.diskWrite || []
+                            maxValue: Math.max(1, ...series, ...secondarySeries)
+                            accent: monitor.blue
+                            actionLabel: qsTr("Storage")
+                            secondaryActionLabel: qsTr("Disk map")
+                            onClicked: monitor.page = monitor.storagePage
+                            onSecondaryClicked: monitor.page = monitor.diskMapPage
+                        }
+                        Metric {
+                            icon: "network"
+                            format: monitor.rate
+                            label: qsTr("Network")
+                            value: monitor.rate(monitor.total(monitor.networkRows, "down"))
+                            valueLabel: qsTr("receive")
+                            subtitle: qsTr("%1 send").arg(monitor.rate(monitor.total(monitor.networkRows, "up")))
+                            series: monitor.trends.receive || []
+                            secondarySeries: monitor.trends.send || []
+                            secondaryAccent: monitor.blue
+                            maxValue: Math.max(1, ...series, ...secondarySeries)
+                            actionLabel: qsTr("Interfaces")
+                            onClicked: monitor.page = monitor.networkPage
+                        }
+                        Metric {
+                            // The last card fills whatever is left of its row.
+                            readonly property int before: 3 + monitor.graphics.length + (monitor.hasBattery ? 1 : 0)
+                            Layout.columnSpan: monitor.cardColumns - before % monitor.cardColumns
+                            readonly property var sensor: monitor.temperatures[0]
+                            icon: "sensors"
+                            format: monitor.temperature
+                            label: qsTr("Hottest sensor")
+                            value: sensor ? monitor.temperature(sensor.value) : "—"
+                            subtitle: !sensor ? qsTr("No sensors reported") : sensor.limit > 0
+                                ? qsTr("%1 · limit %2").arg(sensor.name).arg(monitor.temperature(sensor.limit)) : sensor.name
+                            valueLabel: monitor.aioEnabled && monitor.pumpSensor ? qsTr("Pump %1").arg(monitor.fanSpeed(monitor.pumpSensor)) : ""
+                            series: monitor.trends.temperature || []
+                            maxValue: Math.max(100, ...series)
+                            accent: sensor && sensor.limit > 0 ? monitor.temperatureColor(sensor) : monitor.amber
+                            actionLabel: qsTr("Sensors")
+                            secondaryActionLabel: monitor.aioEnabled ? qsTr("AIO") : ""
+                            onClicked: monitor.page = monitor.sensorsPage
+                            onSecondaryClicked: monitor.page = monitor.aioPage
                         }
                     }
 
@@ -1177,128 +1572,37 @@ ApplicationWindow {
                         }
                     }
 
-                    GridLayout {
-                        Layout.fillWidth: true
-                        columns: monitor.cardColumns
-                        uniformCellWidths: true
-                        columnSpacing: 12
-                        rowSpacing: 12
-
-                        Metric {
-                            label: qsTr("CPU")
-                            value: monitor.percent(monitor.cpuLoads.cpu)
-                            valueLabel: qsTr("overall")
-                            subtitle: [monitor.cpuTemperature ? monitor.temperature(monitor.cpuTemperature.value) : "",
-                                monitor.busiestCore === null ? qsTr("Waiting for CPU samples")
-                                    : qsTr("Busiest core %1").arg(monitor.percent(monitor.busiestCore))].filter(Boolean).join(" · ")
-                            series: monitor.trends.cpu || []
-                            accent: monitor.accent
-                            actionLabel: qsTr("Top processes")
-                            secondaryActionLabel: qsTr("Cores")
-                            onClicked: monitor.openProcesses("cpu", monitor.processView === "heatmap")
-                            onSecondaryClicked: monitor.page = monitor.cpuPage
-                        }
-                        Metric {
-                            label: qsTr("Memory")
-                            value: monitor.mem.MemTotal ? monitor.amount(monitor.memoryUsed) : "—"
-                            valueLabel: monitor.mem.MemTotal ? qsTr("of %1").arg(monitor.amount(monitor.mem.MemTotal)) : ""
-                            subtitle: monitor.mem.MemTotal ? qsTr("%1 used · %2 cache")
-                                .arg(monitor.percent(monitor.memoryPercent)).arg(monitor.amount(monitor.memoryCache)) : ""
-                            series: monitor.trends.memory || []
-                            accent: monitor.blue
-                            actionLabel: qsTr("Memory heatmap")
-                            secondaryActionLabel: qsTr("Details")
-                            onClicked: monitor.openProcesses("rss", true)
-                            onSecondaryClicked: monitor.page = monitor.cpuPage
-                        }
-                        Repeater {
-                            model: monitor.graphics
-                            Metric {
-                                id: gpuCard
-                                required property var modelData
-                                readonly property var gpu: modelData
-                                readonly property var history: monitor.graphicsTrends[gpu.id] || {}
-                                readonly property bool hasBusy: gpu.busy !== null
-                                readonly property var activity: history.active || []
-                                label: monitor.graphics.length > 1 ? qsTr("GPU · %1").arg(gpu.name) : qsTr("GPU")
-                                value: hasBusy ? monitor.percent(gpu.busy)
-                                    : activity.length ? monitor.percent(activity[activity.length - 1])
-                                    : gpu.clock !== null ? gpu.clock.toFixed(0) + " MHz" : "—"
-                                valueLabel: hasBusy ? qsTr("busy") : activity.length ? qsTr("above idle clock") : ""
-                                subtitle: [monitor.graphics.length > 1 ? "" : gpu.name,
-                                    gpu.clock === null ? "" : gpu.clock.toFixed(0) + " MHz",
-                                    gpu.temp === null ? "" : monitor.temperature(gpu.temp)].filter(Boolean).join(" · ")
-                                series: hasBusy ? history.busy || [] : activity.length ? activity : history.clock || []
-                                maxValue: hasBusy || activity.length ? 100 : Math.max(1, gpu.maxClock || 0, ...series)
-                                accent: monitor.violet
-                                actionLabel: qsTr("GPU details")
-                                onClicked: monitor.page = monitor.gpuPage
+                    Panel {
+                        visible: monitor.overviewFacts.length > 0
+                        implicitHeight: factsBody.implicitHeight + 24
+                        ColumnLayout {
+                            id: factsBody
+                            anchors.left: parent.left
+                            anchors.right: parent.right
+                            anchors.top: parent.top
+                            anchors.margins: 12
+                            spacing: 6
+                            RowLayout {
+                                Layout.fillWidth: true
+                                Caption { text: qsTr("This computer"); color: monitor.ink; font.weight: Font.DemiBold; Layout.fillWidth: true }
+                                ToolButton {
+                                    implicitHeight: 28
+                                    text: qsTr("System details") + " →"
+                                    font.pixelSize: 12
+                                    onClicked: monitor.page = monitor.systemPage
+                                }
                             }
-                        }
-                        Metric {
-                            visible: monitor.hasBattery
-                            readonly property var live: monitor.batteryLive
-                            label: qsTr("Battery")
-                            value: monitor.percent(live.percentage)
-                            valueLabel: monitor.batteryStateText(live)
-                            subtitle: monitor.batteryProblem !== "" ? qsTr("Readings look frozen")
-                                : [live.watts === undefined || live.watts === null ? ""
-                                    : (live.onBattery ? qsTr("Drawing %1 W") : qsTr("%1 W")).arg(live.watts.toFixed(1)),
-                                   live.temperature != null ? monitor.temperature(live.temperature) : "",
-                                   monitor.batteryTimeText(live)].filter(Boolean).join(" · ")
-                            fraction: live.percentage === undefined || live.percentage === null ? -1 : live.percentage / 100
-                            series: monitor.trends.batteryWatts || []
-                            maxValue: Math.max(10, ...series)
-                            accent: monitor.amber
-                            actionLabel: qsTr("Power")
-                            onClicked: monitor.page = monitor.powerPage
-                        }
-                        Metric {
-                            label: qsTr("Disk activity")
-                            value: monitor.rate(monitor.total(monitor.physicalDisks, "down"))
-                            valueLabel: qsTr("read")
-                            subtitle: [qsTr("%1 write").arg(monitor.rate(monitor.total(monitor.physicalDisks, "up"))), monitor.driveHealth]
-                                .filter(Boolean).join(" · ")
-                            series: monitor.trends.diskRead || []
-                            secondarySeries: monitor.trends.diskWrite || []
-                            maxValue: Math.max(1, ...series, ...secondarySeries)
-                            accent: monitor.blue
-                            actionLabel: qsTr("Storage")
-                            secondaryActionLabel: qsTr("Disk map")
-                            onClicked: monitor.page = monitor.storagePage
-                            onSecondaryClicked: monitor.page = monitor.diskMapPage
-                        }
-                        Metric {
-                            label: qsTr("Network")
-                            value: monitor.rate(monitor.total(monitor.networkRows, "down"))
-                            valueLabel: qsTr("receive")
-                            subtitle: qsTr("%1 send").arg(monitor.rate(monitor.total(monitor.networkRows, "up")))
-                            series: monitor.trends.receive || []
-                            secondarySeries: monitor.trends.send || []
-                            secondaryAccent: monitor.blue
-                            maxValue: Math.max(1, ...series, ...secondarySeries)
-                            actionLabel: qsTr("Interfaces")
-                            onClicked: monitor.page = monitor.networkPage
-                        }
-                        Metric {
-                            readonly property var sensor: monitor.temperatures[0]
-                            label: qsTr("Hottest sensor")
-                            value: sensor ? monitor.temperature(sensor.value) : "—"
-                            subtitle: !sensor ? qsTr("No sensors reported") : sensor.limit > 0
-                                ? qsTr("%1 · limit %2").arg(sensor.name).arg(monitor.temperature(sensor.limit)) : sensor.name
-                            valueLabel: monitor.aioEnabled && monitor.pumpSensor ? qsTr("Pump %1").arg(monitor.fanSpeed(monitor.pumpSensor)) : ""
-                            series: monitor.trends.temperature || []
-                            maxValue: Math.max(100, ...series)
-                            accent: sensor && sensor.limit > 0 ? monitor.temperatureColor(sensor) : monitor.amber
-                            actionLabel: qsTr("Sensors")
-                            secondaryActionLabel: monitor.aioEnabled ? qsTr("AIO") : ""
-                            onClicked: monitor.page = monitor.sensorsPage
-                            onSecondaryClicked: monitor.page = monitor.aioPage
+                            InfoGrid {
+                                Layout.fillWidth: true
+                                pairs: monitor.room >= 900 ? 2 : 1
+                                labelWidth: 70
+                                rows: monitor.overviewFacts
+                            }
                         }
                     }
 
                     Caption {
-                        text: qsTr("Last 60 samples · second lines show disk writes and network sends · click a card for details")
+                        text: qsTr("Last 60 samples · second lines show disk writes and network sends · hover a chart to read it, click a card for details · Ctrl+T changes theme")
                         Layout.fillWidth: true
                         wrapMode: Text.Wrap
                     }
@@ -1495,7 +1799,7 @@ ApplicationWindow {
                                             width: parent.width
                                             text: heatTile.entry.name
                                             elide: Text.ElideRight
-                                            font.pixelSize: 14
+                                            size: 14
                                         }
                                         Caption {
                                             width: parent.width
@@ -1568,7 +1872,7 @@ ApplicationWindow {
                             current: monitor.coreView
                             onPicked: key => monitor.setOption("coreView", key)
                         }
-                        Button { text: qsTr("Top CPU processes"); onClicked: monitor.openProcesses("cpu", monitor.processView === "heatmap") }
+                        ActionButton { text: qsTr("Top CPU processes"); onClicked: monitor.openProcesses("cpu", monitor.processView === "heatmap") }
                     }
 
                     ChartBox {
@@ -1624,7 +1928,7 @@ ApplicationWindow {
                             }
                             GridLayout {
                                 Layout.fillWidth: true
-                                columns: monitor.width >= 1000 ? 6 : monitor.width >= 760 ? 4 : 3
+                                columns: monitor.room >= 900 ? 6 : monitor.room >= 720 ? 4 : 3
                                 uniformCellWidths: true
                                 columnSpacing: 8
                                 rowSpacing: 8
@@ -1862,7 +2166,7 @@ ApplicationWindow {
 
                                 GridLayout {
                                     Layout.fillWidth: true
-                                    columns: monitor.width >= 740 ? 3 : 2
+                                    columns: monitor.room >= 700 ? 3 : 2
                                     uniformCellWidths: true
                                     columnSpacing: 10
                                     rowSpacing: 10
@@ -1881,7 +2185,8 @@ ApplicationWindow {
                                         label: qsTr("Clock")
                                         value: adapter.gpu.clock === null ? "—" : adapter.gpu.clock.toFixed(0) + " MHz"
                                         series: adapter.history.clock || []
-                                        maxValue: Math.max(1, adapter.gpu.maxClock || 0, ...series)
+                                        format: value => value.toFixed(0) + " MHz"
+                                maxValue: Math.max(1, adapter.gpu.maxClock || 0, ...series)
                                         accent: monitor.blue
                                         note: adapter.gpu.maxClock > 0 ? qsTr("Scale to %1 MHz").arg(adapter.gpu.maxClock.toFixed(0)) : ""
                                     }
@@ -1889,7 +2194,8 @@ ApplicationWindow {
                                         visible: adapter.gpu.temp !== null
                                         label: qsTr("Temperature")
                                         value: monitor.temperature(adapter.gpu.temp)
-                                        series: adapter.history.temp || []
+                                        format: monitor.temperature
+                                series: adapter.history.temp || []
                                         maxValue: Math.max(100, ...series)
                                         accent: monitor.amber
                                         note: adapter.gpu.hotspot !== null ? qsTr("Hotspot %1").arg(monitor.temperature(adapter.gpu.hotspot)) : ""
@@ -2014,7 +2320,7 @@ ApplicationWindow {
                             RowLayout {
                                 Layout.fillWidth: true
                                 spacing: 14
-                                Heading { text: monitor.percent(gaugeBody.live.percentage); font.pixelSize: 30 }
+                                Heading { text: monitor.percent(gaugeBody.live.percentage); size: 30 }
                                 ColumnLayout {
                                     spacing: 0
                                     Layout.fillWidth: true
@@ -2050,12 +2356,13 @@ ApplicationWindow {
 
                     GridLayout {
                         Layout.fillWidth: true
-                        columns: monitor.width >= 1000 ? 3 : 2
+                        columns: monitor.room >= 900 ? 3 : 2
                         uniformCellWidths: true
                         columnSpacing: 10
                         rowSpacing: 10
                         ChartBox {
-                            label: qsTr("Power draw · live")
+                            format: value => value.toFixed(1) + " W"
+                                label: qsTr("Power draw · live")
                             value: monitor.batteryLive.watts === undefined || monitor.batteryLive.watts === null ? "—"
                                 : monitor.batteryLive.watts.toFixed(1) + " W"
                             series: monitor.trends.batteryWatts || []
@@ -2073,6 +2380,7 @@ ApplicationWindow {
                             ChartBox {
                                 required property var modelData
                                 readonly property var points: modelData.readings
+                                format: value => value.toFixed(1) + modelData.unit
                                 label: modelData.label
                                 value: points.length ? points[points.length - 1][1].toFixed(modelData.unit === "%" ? 0 : 1) + modelData.unit : "—"
                                 series: points.map(row => row[1])
@@ -2114,7 +2422,7 @@ ApplicationWindow {
                     RowLayout {
                         Layout.fillWidth: true
                         Heading { Layout.fillWidth: true; text: qsTr("Filesystems") }
-                        Button { text: qsTr("Disk map"); onClicked: monitor.page = monitor.diskMapPage }
+                        ActionButton { text: qsTr("Disk map"); onClicked: monitor.page = monitor.diskMapPage }
                     }
                     Caption { visible: !(monitor.snapshot.mounts || []).length; text: qsTr("Reading filesystems…") }
                     Panel {
@@ -2142,7 +2450,7 @@ ApplicationWindow {
                     SectionTitle { text: qsTr("Disks") }
                     GridLayout {
                         Layout.fillWidth: true
-                        columns: monitor.width >= 900 ? 2 : 1
+                        columns: monitor.room >= 820 ? 2 : 1
                         uniformCellWidths: true
                         columnSpacing: 10
                         rowSpacing: 10
@@ -2154,6 +2462,7 @@ ApplicationWindow {
                                 readonly property var history: monitor.diskTrends[modelData.name] || {}
                                 label: [modelData.name, info.model || "", info.capacity > 0 ? monitor.amount(info.capacity) : ""].filter(Boolean).join(" · ")
                                 value: qsTr("R %1  W %2").arg(monitor.rate(modelData.down)).arg(monitor.rate(modelData.up))
+                                format: monitor.rate
                                 series: history.down || []
                                 secondarySeries: history.up || []
                                 secondaryAccent: monitor.violet
@@ -2194,7 +2503,7 @@ ApplicationWindow {
                                     Heading {
                                         Layout.fillWidth: true
                                         elide: Text.ElideRight
-                                        font.pixelSize: 15
+                                        size: 15
                                         text: [healthPanel.d.model, monitor.decimalAmount(healthPanel.d.size), healthPanel.d.device]
                                             .filter(Boolean).join(" · ")
                                     }
@@ -2362,7 +2671,7 @@ ApplicationWindow {
                     Caption { visible: !monitor.networkRows.length; text: qsTr("No network interfaces reported") }
                     GridLayout {
                         Layout.fillWidth: true
-                        columns: monitor.width >= 900 ? 2 : 1
+                        columns: monitor.room >= 820 ? 2 : 1
                         uniformCellWidths: true
                         columnSpacing: 10
                         rowSpacing: 10
@@ -2376,6 +2685,7 @@ ApplicationWindow {
                                 readonly property var history: monitor.netTrends[modelData.name] || {}
                                 label: [modelData.name, info.state || "", info.speed > 0 ? info.speed + " Mbit/s" : ""].filter(Boolean).join(" · ")
                                 value: qsTr("↓ %1  ↑ %2").arg(monitor.rate(modelData.down)).arg(monitor.rate(modelData.up))
+                                format: monitor.rate
                                 series: history.down || []
                                 secondarySeries: history.up || []
                                 secondaryAccent: monitor.blue
@@ -2386,7 +2696,13 @@ ApplicationWindow {
                             }
                         }
                     }
-                    Caption { text: qsTr("Green: receive · blue: send") }
+                    RowLayout {
+                        spacing: 8
+                        Rectangle { implicitWidth: 10; implicitHeight: 10; color: monitor.mint }
+                        Caption { text: qsTr("Receive") }
+                        Rectangle { implicitWidth: 10; implicitHeight: 10; color: monitor.blue }
+                        Caption { text: qsTr("Send") }
+                    }
                 }
             }
 
@@ -2507,7 +2823,7 @@ ApplicationWindow {
                     RowLayout {
                         Layout.fillWidth: true
                         SectionTitle { Layout.fillWidth: true; text: qsTr("Fans") }
-                        Button {
+                        ActionButton {
                             text: monitor.aioEnabled ? qsTr("Open AIO") : qsTr("Set up AIO")
                             onClicked: {
                                 monitor.setOption("aioEnabled", true)
@@ -2569,7 +2885,7 @@ ApplicationWindow {
                         Layout.fillWidth: true
                         Heading { Layout.fillWidth: true; text: qsTr("System") }
                         Caption { id: copiedNote; visible: false; text: qsTr("Copied") ; color: monitor.mint }
-                        Button {
+                        ActionButton {
                             text: qsTr("Copy details")
                             enabled: monitor.systemReport.length > 0
                             onClicked: {
@@ -2584,7 +2900,7 @@ ApplicationWindow {
 
                     GridLayout {
                         Layout.fillWidth: true
-                        columns: monitor.width >= 1000 ? 2 : 1
+                        columns: monitor.room >= 900 ? 2 : 1
                         uniformCellWidths: true
                         columnSpacing: 12
                         rowSpacing: 12
@@ -2649,7 +2965,7 @@ ApplicationWindow {
                     RowLayout {
                         Layout.fillWidth: true
                         Heading { Layout.fillWidth: true; text: qsTr("AIO liquid cooler") }
-                        Button {
+                        ActionButton {
                             text: qsTr("Hide AIO page")
                             onClicked: {
                                 monitor.page = monitor.sensorsPage
@@ -2695,19 +3011,146 @@ ApplicationWindow {
                     }
                 }
             }
-        }
 
-        RowLayout {
-            Layout.fillWidth: true
-            Caption {
-                Layout.fillWidth: true
-                text: monitor.snapshot.uptime ? qsTr("Uptime %1").arg(monitor.elapsed(monitor.snapshot.uptime)) : ""
-            }
-            Caption {
-                color: monitor.paused || monitor.sampleFailed ? monitor.amber : monitor.mint
-                text: monitor.paused ? qsTr("Paused") : monitor.page === monitor.diskMapPage ? qsTr("Disk map scans on demand")
-                    : monitor.sampleFailed ? qsTr("Stale")
-                    : monitor.snapshot.time ? qsTr("Live · %1 s").arg(monitor.refreshMs / 1000) : qsTr("Connecting…")
+            // ── Customize ────────────────────────────────────────────────────────────
+            PageScroll {
+                id: customize
+                ColumnLayout {
+                    width: parent.width
+                    spacing: 12
+
+                    Heading { text: qsTr("Pick a world"); size: 24 }
+                    GridLayout {
+                        Layout.fillWidth: true
+                        columns: monitor.cardColumns
+                        uniformCellWidths: true
+                        columnSpacing: 12
+                        rowSpacing: 12
+                        Repeater {
+                            model: monitor.page === monitor.customizePage ? Themes.themes : []
+                            AbstractButton {
+                                id: world
+                                required property var modelData
+                                readonly property bool current: monitor.look.key === modelData.key
+                                // "My desktop" has no palette of its own to preview.
+                                readonly property color paper: modelData.surface || monitor.systemSurface
+                                readonly property color text_: modelData.ink || systemColors.windowText
+                                Layout.fillWidth: true
+                                Layout.preferredWidth: 1
+                                implicitHeight: 178
+                                hoverEnabled: true
+                                Accessible.name: modelData.name
+                                Accessible.checked: current
+                                onClicked: monitor.setOption("theme", modelData.key)
+                                background: Rectangle {
+                                    color: world.paper
+                                    radius: world.modelData.radius
+                                    border.width: world.current || world.visualFocus ? 4 : world.hovered ? 3 : 1
+                                    border.color: world.current || world.hovered || world.visualFocus ? monitor.ink : monitor.borderColor
+                                }
+                                contentItem: Item {
+                                    Backdrop {
+                                        id: preview
+                                        x: 4
+                                        y: 4
+                                        width: parent.width - 8
+                                        height: 112
+                                        radius: Math.max(0, world.modelData.radius - 4)
+                                        scene: world.modelData.scene
+                                        clock: world.hovered ? monitor.sceneClock : 20
+                                        plainTop: systemColors.window
+                                        plainBottom: systemColors.highlight
+                                    }
+                                    RunningShrew {
+                                        width: 104
+                                        height: 72
+                                        x: 22
+                                        y: preview.y + preview.height - height + 4
+                                        stride: world.hovered ? monitor.stride : 0.7
+                                        effort: 0.5
+                                        pixel: Boolean(world.modelData.pixel)
+                                        outfit: world.modelData.outfit
+                                        fur: world.modelData.fur
+                                        belly: world.modelData.belly
+                                        outline: world.modelData.chart === "comic" ? "#15131a" : "transparent"
+                                    }
+                                    Column {
+                                        x: 16
+                                        y: preview.y + preview.height + 8
+                                        width: parent.width - 32
+                                        Label {
+                                            text: world.modelData.name + (world.current ? "  ✓" : "")
+                                            color: world.text_
+                                            font.family: world.modelData.font || Application.font.family
+                                            font.weight: world.modelData.weight
+                                            font.variableAxes: ({wght: world.modelData.weight})
+                                            font.pixelSize: Math.round(19 * world.modelData.numberScale)
+                                        }
+                                        Label { width: parent.width; elide: Text.ElideRight; text: world.modelData.blurb; color: world.text_; font.pixelSize: 12 }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    Choice {
+                        label: qsTr("Background")
+                        note: monitor.wallpaper === "picture" && picture.status === Image.Error
+                            ? qsTr("That picture can't be opened, so the theme's background is showing.")
+                            : pictureLoader.status === Loader.Error ? qsTr("No file picker is installed. Drag a picture onto the window instead.")
+                            : qsTr("You can also drag a picture onto the window.")
+                        options: [{key: "theme", title: qsTr("Match theme")}]
+                            .concat(Themes.scenes.map(item => ({key: item.key, title: item.name})))
+                            .concat([{key: "plain", title: qsTr("Plain")}, {key: "picture", title: qsTr("My picture…")}])
+                        current: monitor.wallpaper
+                        onPicked: key => {
+                            if (key !== "picture")
+                                monitor.setOption("wallpaper", key)
+                            else if (pictureLoader.item)
+                                pictureLoader.item.open()
+                            else
+                                pictureLoader.source = "PictureDialog.qml"
+                        }
+                        Loader {
+                            id: pictureLoader
+                            onLoaded: item.open()
+                        }
+                        Connections {
+                            target: pictureLoader.item
+                            function onAccepted() { monitor.usePicture(pictureLoader.item.selectedFile) }
+                        }
+                    }
+                    Choice {
+                        label: qsTr("Dress the shrew")
+                        options: [{key: "theme", title: qsTr("Match theme")}]
+                            .concat(Themes.outfits.map(item => ({key: item.key, title: item.name})))
+                            .concat([{key: "none", title: qsTr("Just fur")}])
+                        current: monitor.outfit
+                        onPicked: key => monitor.setOption("outfit", key)
+                    }
+                    Choice {
+                        label: qsTr("Motion")
+                        note: qsTr("Auto holds the scene still on battery to save power.")
+                        options: [{key: "auto", title: qsTr("Auto")}, {key: "on", title: qsTr("Always")}, {key: "off", title: qsTr("Still")}]
+                        current: monitor.motion
+                        onPicked: key => monitor.setOption("motion", key)
+                    }
+                    Choice {
+                        label: qsTr("Open Shrew on")
+                        options: monitor.tabs.filter(tab => tab.key !== "diskmap" && tab.key !== "customize")
+                        current: monitor.startPage
+                        onPicked: key => monitor.setOption("startPage", key)
+                    }
+                    Choice {
+                        label: qsTr("Processes open as")
+                        options: [{key: "heatmap", title: qsTr("Heatmap")}, {key: "list", title: qsTr("List")}]
+                        current: monitor.processView
+                        onPicked: key => {
+                            monitor.setOption("processView", key)
+                            monitor.processHeatmap = key === "heatmap"
+                        }
+                    }
+                }
             }
         }
     }

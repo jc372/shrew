@@ -13,6 +13,7 @@ install(FILES src/shrew.py "${CMAKE_CURRENT_BINARY_DIR}/version.py" DESTINATION 
 install(DIRECTORY src/ui src/code DESTINATION "${CMAKE_INSTALL_DATADIR}/shrew"
     FILES_MATCHING PATTERN "*.py" PATTERN "*.qml" PATTERN "*.js"
     PATTERN "__pycache__" EXCLUDE)
+install(DIRECTORY src/fonts DESTINATION "${CMAKE_INSTALL_DATADIR}/shrew")
 install(FILES "data/${SHREW_APP_ID}.desktop" DESTINATION "${CMAKE_INSTALL_DATADIR}/applications")
 install(FILES "data/${SHREW_APP_ID}.metainfo.xml" DESTINATION "${CMAKE_INSTALL_DATADIR}/metainfo")
 install(FILES "data/${SHREW_APP_ID}.svg"
@@ -25,7 +26,8 @@ if(BUILD_TESTING)
     find_package(Python3 3.11 REQUIRED COMPONENTS Interpreter)
     add_test(NAME dashboard-smoke COMMAND "${Python3_EXECUTABLE}"
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/smoke.py")
-    set_tests_properties(dashboard-smoke PROPERTIES TIMEOUT 30
+    add_test(NAME themes COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/themes.py")
+    set_tests_properties(dashboard-smoke themes PROPERTIES TIMEOUT 30
         ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software;QT_FORCE_STDERR_LOGGING=1")
     find_program(DESKTOP_FILE_VALIDATE desktop-file-validate)
     if(DESKTOP_FILE_VALIDATE)
