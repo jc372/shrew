@@ -22,6 +22,9 @@ As of: 2026-12-08
 | Debian sid x86-64 QEMU guest, PySide6 6.11.2 | 0.1.1 at `92b7aae` | APT installed the DEB. The native and portable launchers and dashboard checks passed under Weston Wayland. |
 | Fedora 45 x86-64 QEMU guest, PySide6 6.11.2 | 0.1.1 at `92b7aae` | DNF installed the RPM. The native and portable launchers and dashboard checks passed under Weston Wayland. |
 | ARM64 Zenbook, PySide6 6.12.0 | 0.1.1 | Offscreen dashboard tests verified saved view options, refresh interval, live memory, pause and resume, and a disk scan. The extracted archive launched offscreen. Desktop entry and AppStream validation passed. |
+| Debian sid ARM64 container, PySide6 6.11.2 | 0.1.2 at `9080814` | APT installed the DEB. It launched offscreen with only its required packages, and all four Python tests passed against the installed files. |
+| Fedora 45 ARM64 container, PySide6 6.11.2 | 0.1.2 at `9080814` | DNF installed the RPM. Same checks and result as Debian. |
+| ARM64 Zenbook, PySide6 6.12.0 | 0.1.2 at `9080814` | The extracted Arch package and portable archive have identical files and launched offscreen. `pacman -U` was not run. |
 | Fedora 45 ARM64 QEMU guest, GNOME Shell 51.1 | 0.1.0 | Portable archive launched under GNOME Wayland with PySide6 6.11.2. |
 
 The x86-64 VM checks verified live memory, restored settings, pause and
