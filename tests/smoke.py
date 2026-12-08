@@ -5,7 +5,7 @@ import sys
 import tempfile
 import time
 
-from PySide6.QtCore import QObject, QSettings
+from PySide6.QtCore import QMetaObject, QObject, QSettings
 from PySide6.QtGui import QGuiApplication
 from PySide6.QtTest import QTest
 
@@ -28,7 +28,6 @@ def main():
         app = QGuiApplication([])
         settings = QSettings('jc372', 'Shrew Standalone')
         settings.setValue('startPage', '"processes"')
-        settings.setValue('processView', '"list"')
         settings.setValue('refreshMs', '5000')
         settings.sync()
         engine, window = create_window(app)
@@ -39,6 +38,13 @@ def main():
             assert not window.property('sampleFailed')
             assert window.property('page') == window.property('processesPage')
             assert not window.property('processHeatmap')
+            # Try the heatmap without saving it, then make it the favorite.
+            window.setProperty('processHeatmap', True)
+            assert settings.value('processView') is None
+            QMetaObject.invokeMethod(window.findChild(QObject, 'favoriteView'), 'click')
+            assert settings.value('processView') == '"heatmap"'
+            cores = len(dashboard.js_window.property('coreNames').toVariant())
+            assert dashboard.call('wholeCpu', 100).toNumber() == 100 / cores
             assert dashboard.live_timer.interval() == 5000
 
             dashboard.call('setOption', 'refreshMs', 1000)

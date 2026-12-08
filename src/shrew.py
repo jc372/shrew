@@ -224,6 +224,10 @@ def main():
     parser = argparse.ArgumentParser(description='Shrew system monitor for Linux')
     parser.add_argument('--version', action='version', version=f'Shrew {VERSION}')
     parser.parse_args()
+    try:
+        Path('/proc/self/comm').write_text('shrew')  # process lists show this instead of "python"
+    except OSError:
+        pass
     app = QGuiApplication(sys.argv[:1])
     engine, window = create_window(app)
     dashboard = Dashboard(engine, window)

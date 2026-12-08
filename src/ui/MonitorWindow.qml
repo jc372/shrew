@@ -134,7 +134,7 @@ ApplicationWindow {
 
     // View options, saved by shrew.py.
     property string startPage: "overview"
-    property string processView: "heatmap"
+    property string processView: "list"
     property string coreView: "bars"
     property string sensorView: "list"
     property bool aioEnabled: false
@@ -337,7 +337,7 @@ ApplicationWindow {
         {label: qsTr("Battery model"), value: battery.name ? String(battery.name) : ""}
     ].filter(reading => reading.value !== "")
     property int page: overviewPage
-    property bool processHeatmap: true
+    property bool processHeatmap: false
     property string heatmapMetric: "cpu"
     signal scanDirectory(string path)
     function showDiskResult(result) { diskMap.showResult(result) }
@@ -433,6 +433,9 @@ ApplicationWindow {
 
     function rate(value) { return value === null || value === undefined ? "—" : amount(value) + "/s" }
     function percent(value) { return value === null || value === undefined ? "—" : value.toFixed(1) + "%" }
+    // Process CPU is sampled per core; people compare it with the whole computer.
+    function wholeCpu(value) { return value === null || value === undefined || !coreNames.length ? null : value / coreNames.length }
+    function usageShare(value) { return value > 0 && value < 0.1 ? "<0.1%" : percent(value) }
     function temperature(value) { return value === null || value === undefined ? "—" : value.toFixed(1) + " °C" }
     function frequency(clock, limit) {
         return clock === null || clock === undefined ? "—"
@@ -1445,9 +1448,9 @@ ApplicationWindow {
                                 .arg(monitor.percent(monitor.memoryPercent)).arg(monitor.amount(monitor.memoryCache)) : ""
                             series: monitor.trends.memory || []
                             accent: monitor.blue
-                            actionLabel: qsTr("Memory heatmap")
+                            actionLabel: qsTr("Top processes")
                             secondaryActionLabel: qsTr("Details")
-                            onClicked: monitor.openProcesses("rss", true)
+                            onClicked: monitor.openProcesses("rss", monitor.processView === "heatmap")
                             onSecondaryClicked: monitor.page = monitor.cpuPage
                         }
                         Repeater {
@@ -1642,6 +1645,16 @@ ApplicationWindow {
                                 monitor.processHeatmap = key === "heatmap"
                             }
                         }
+                        ActionButton {
+                            objectName: "favoriteView"
+                            readonly property string shown: monitor.processHeatmap ? "heatmap" : "list"
+                            selected: monitor.processView === shown
+                            text: selected ? "★ " + qsTr("Favorite") : "☆ " + qsTr("Make favorite")
+                            Accessible.checked: selected
+                            ToolTip.visible: hovered
+                            ToolTip.text: selected ? qsTr("Processes opens in this view") : qsTr("Always open Processes in this view")
+                            onClicked: monitor.setOption("processView", shown)
+                        }
                         Caption {
                             text: qsTr("%1 of %2 processes")
                                 .arg(monitor.filteredProcesses.length).arg(monitor.processRows.length)
@@ -1708,7 +1721,7 @@ ApplicationWindow {
                                             {text: process.modelData.name, size: -1},
                                             {text: String(process.modelData.pid), size: 68},
                                             {text: process.modelData.user, size: 104},
-                                            {text: monitor.percent(process.modelData.cpu), size: 80},
+                                            {text: monitor.usageShare(monitor.wholeCpu(process.modelData.cpu)), size: 80},
                                             {text: monitor.amount(process.modelData.rss), size: 94},
                                             {text: String(process.modelData.threads), size: 78}
                                         ]
@@ -1764,7 +1777,6 @@ ApplicationWindow {
                             clip: true
 
                             readonly property var tiles: Treemap.layout(monitor.heatRows, width, height, row => row.weight)
-                            readonly property real totalWeight: monitor.heatRows.reduce((sum, row) => sum + row.weight, 0)
 
                             Repeater {
                                 model: heatmap.tiles
@@ -1773,11 +1785,11 @@ ApplicationWindow {
                                     required property var modelData
                                     readonly property var entry: modelData.row
                                     readonly property bool grouped: entry.pid === null
-                                    readonly property real ratio: monitor.heatRows.length
-                                        ? Math.min(1, entry.weight / monitor.heatRows[0].weight) : 0
+                                    // Percent of the whole computer, for both the text and the colour.
+                                    readonly property real used: monitor.heatmapMetric === "rss"
+                                        ? 100 * entry.weight / (monitor.mem.MemTotal || 1) : monitor.wholeCpu(entry.weight) || 0
                                     readonly property string reading: monitor.heatmapMetric === "rss"
-                                        ? monitor.amount(entry.weight) : monitor.percent(entry.weight)
-                                    readonly property string share: monitor.percent(100 * entry.weight / heatmap.totalWeight)
+                                        ? monitor.amount(entry.weight) + "  ·  " + monitor.usageShare(used) : monitor.usageShare(used)
                                     x: modelData.x + 1
                                     y: modelData.y + 1
                                     width: Math.max(0, modelData.w - 2)
@@ -1787,13 +1799,14 @@ ApplicationWindow {
                                     hoverEnabled: true
                                     activeFocusOnTab: !grouped && width > 0 && height > 0
                                     Accessible.name: entry.name + (grouped ? "" : " · PID " + entry.pid) + " · "
-                                        + reading + " · " + qsTr("%1 of measured usage").arg(share)
+                                        + reading + (monitor.heatmapMetric === "rss" ? qsTr(" of memory")
+                                            : qsTr(" of total CPU · %1 of one core").arg(monitor.percent(entry.weight)))
                                     ToolTip.visible: hovered
                                     ToolTip.text: Accessible.name
                                     background: Rectangle {
                                         radius: 4
                                         color: heatTile.grouped ? monitor.alternateSurface : monitor.heatColors[
-                                            Math.floor(Math.sqrt(heatTile.ratio) * (monitor.heatColors.length - 1))]
+                                            Math.min(monitor.heatColors.length - 1, Math.floor(Math.sqrt(heatTile.used / 100) * monitor.heatColors.length))]
                                         border.width: heatTile.hovered || heatTile.visualFocus ? 1 : 0
                                         border.color: monitor.ink
                                     }
@@ -1813,7 +1826,7 @@ ApplicationWindow {
                                             color: monitor.ink
                                             opacity: 0.9
                                             elide: Text.ElideRight
-                                            text: heatTile.reading + "  ·  " + heatTile.share
+                                            text: heatTile.reading
                                         }
                                     }
                                     onClicked: {
@@ -1840,7 +1853,7 @@ ApplicationWindow {
                             Caption {
                                 Layout.fillWidth: true
                                 wrapMode: Text.Wrap
-                                text: qsTr("Tile area shows share of measured usage. Click a process to see its row.")
+                                text: qsTr("Numbers and color show actual use. Tile size compares processes with each other. Click one to see its row.")
                             }
                             Caption { text: qsTr("Lower") }
                             Row {
@@ -1860,7 +1873,12 @@ ApplicationWindow {
                         }
                     }
 
-                    Caption { text: qsTr("100% CPU equals one fully used logical CPU. Resident memory includes shared pages.") }
+                    Caption {
+                        Layout.fillWidth: true
+                        wrapMode: Text.Wrap
+                        text: qsTr("CPU is the share of the whole computer. One fully busy core here is %1. Resident memory includes shared pages.")
+                            .arg(monitor.percent(monitor.wholeCpu(100)))
+                    }
                 }
             }
 
