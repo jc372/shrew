@@ -36,7 +36,7 @@ App-menu launch and ARM64 native package installation remain unverified for
 - Branch `themes` (2026-12-08) starts from `6e408b9`, the newest app code before the
   Plasma widget merge on `release/0.1.1`. It adds seven themes, live scenes, the running
   shrew, a side menu, and the Customize page. Checked offscreen on ARM64 with Vulkan and
-  software rendering. Motion costs about 7-8% of one core, against 3-4% held still.
+  software rendering. `keep_budget` holds Shrew to about 6% of one core.
   Installed for the user on the ARM64 Zenbook and opened from its desktop entry under Plasma Wayland.
   Not yet tried on other machines.
 - Records, drive response time and the freeze log use `history.py`. Live state is in `$XDG_RUNTIME_DIR/shrew`,
@@ -44,6 +44,9 @@ App-menu launch and ARM64 native package installation remain unverified for
 - Minimized or fully hidden, Shrew drops its open page and scenes and samples every 5 s. The tray no longer keeps
   a Shrew process running. Measured 2026-12-08 on the A16: 180 MB open (was 288), 170 MB minimized, none for the tray.
 - When CPU use averages 80% over three samples, scenes turn red and the shrew rages until it drops below 65%.
+- Customize has one "Moving animations" switch, on by default.
+- Tried 2026-12-08, not kept: `setPersistentGraphics(False)` plus `setPersistentSceneGraph(False)` to free graphics
+  memory while minimized. No saving the first time, about 9 MB the second, and more memory while open.
 - The tray widget ships with the app. `SHREW_WITH_PLASMA` is on by default, and
   `EnabledByDefault` lets Plasma's tray add Shrew itself the first time it sees it. (It was
   reverted on `release/0.1.1` and restored the same day, 2026-12-08.) The Widgets repo

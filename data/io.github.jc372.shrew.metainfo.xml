@@ -27,7 +27,7 @@
   <releases>
     <release type="development" version="0.1.2" date="2026-12-01">
       <description>
-        <p>Adds a Plasma 6 build with a live widget and a shared dashboard.</p>
+        <p>Adds themes with moving scenes and a running shrew, daily records, drive response times, a freeze log, per-app disk and GPU use, and a Plasma 6 tray widget.</p>
       </description>
     </release>
     <release version="0.1.1" date="2026-11-30">

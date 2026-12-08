@@ -25,7 +25,8 @@ context and read [project state](docs/STATE.md) before changing it.
   process list: measure the window and its collectors before and after adding anything that runs per sample or frame.
 - Only the open page exists (`LazyPage`). Keep state a page must remember on `monitor`, and add saved choices to
   `OPTIONS` in `shrew.py`.
-  Check digits stay distinct before adding a display font: Pixelify Sans made 5 look like 8.
+- Check digits stay distinct before adding a display font: Pixelify Sans made 5 look like 8.
+- Test rage mode with fake readings, never real CPU load: full load has hard-reset jc's A16 laptop.
 - AppStream, the desktop entry, the installed icon, and the Qt application
   must agree on `io.github.jc372.shrew`.
 

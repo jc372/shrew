@@ -88,6 +88,20 @@ def main():
             window.setProperty('page', window.property('aioPage'))
             assert 'today' in dashboard.js_window.property('history').toVariant()
 
+            # Moving animations: on by default, and off really stops the clock.
+            window.setProperty('paused', False)
+            assert window.property('motion') == 'on' and window.property('moving')
+            dashboard.call('setOption', 'motion', 'off')
+            clock = window.property('sceneClock')
+            QTest.qWait(300)
+            assert not window.property('moving') and window.property('sceneClock') == clock
+
+            # A busy CPU has to last three samples to start the rage. These readings are fake.
+            window.setProperty('paused', True)
+            for load, raging in (([95, 10, 95], False), ([95, 90, 95], True), ([70, 70, 70], True), ([20, 20, 20], False)):
+                dashboard.set('trends', {'cpu': load})
+                assert window.property('raging') == raging, load
+
             # Out of sight, the open page is dropped; coming back rebuilds it with the same choice.
             dashboard.rest()
             QTest.qWait(700)
@@ -100,6 +114,7 @@ def main():
             try:
                 assert restored_window.property('page') == restored_window.property('aioPage')
                 assert restored_window.property('pumpSensorId') == 'b'
+                assert restored_window.property('motion') == 'off'
                 assert [restored_window.property(key) for key in ('sortKey', 'descending', 'heatmapMetric', 'batteryHours')] \
                     == ['disk', False, 'rss', 6]
             finally:

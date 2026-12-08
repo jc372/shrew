@@ -3345,6 +3345,7 @@ ApplicationWindow {
                                         x: 16
                                         y: preview.y + preview.height + 8
                                         width: parent.width - 32
+                                        spacing: world.modelData.numberGap || 0
                                         Label {
                                             text: world.modelData.name + (world.current ? "  ✓" : "")
                                             color: world.text_

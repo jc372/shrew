@@ -20,10 +20,20 @@ style, lettering and shrew outfit. **My desktop** follows your desktop's colors.
 
 The shrew runs as hard as your CPU does, naps when it's idle, and lets you know
 when a sensor reaches its limit. Mix any background with any theme, or drag your
-own picture onto the window. Scenes hold still on battery unless you choose
-**Always** under Motion.
+own picture onto the window. When the CPU stays busy, the scene turns red and the
+shrew rages until things calm down.
 
-These themes are in development builds after 0.1.1.
+Animations slow down on battery and back off if Shrew itself uses too much CPU.
+Turn them off with **Customize → Moving animations**.
+
+## Records and freeze log
+
+Overview keeps today's records: busiest CPU, hottest sensor, and fastest download
+and upload. Storage charts each drive's response time and lists stalls, drive
+errors, and times the computer stopped without shutting down. Processes can show
+disk and GPU use per app where the kernel and drivers report it.
+
+Themes, records and the freeze log are in development builds after 0.1.1.
 
 ## Downloads
 
