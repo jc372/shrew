@@ -162,7 +162,7 @@ def summary(history):
             "today": history["days"].get(time.strftime("%Y-%m-%d"), {})}
 
 
-DRIVE_ERRORS = (r"nvme\S*:? .*(timeout|resetting controller|controller is down|abort)|I/O error, dev|"
+DRIVE_ERRORS = (r"nvme.*(I/O .*timeout|resetting controller|controller is down|abort|PCIe Bus Error)|I/O error, dev|"
                 r"ata[0-9.]+: (exception|failed command|hard resetting)|critical (medium|target) error")
 CLEAN_END = re.compile(r"Stopped target|Reached target .*(Shutdown|Power|Reboot)|Journal stopped|"
                        r"System is (rebooting|powering)|Unmounted |Deactivating swap")

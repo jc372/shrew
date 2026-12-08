@@ -14,7 +14,6 @@ PlasmoidItem {
     property var reading: ({})
     property string pending: ""
     readonly property bool hot: (reading.alerts || []).length > 0
-    readonly property string endpoint: "io.github.jc372.shrew /io/github/jc372/shrew io.github.jc372.shrew"
 
     Plasmoid.icon: "io.github.jc372.shrew"
     Plasmoid.status: hot ? PlasmaCore.Types.NeedsAttentionStatus : PlasmaCore.Types.ActiveStatus
@@ -46,13 +45,14 @@ PlasmoidItem {
     function refresh() {
         if (pending)
             return
-        pending = "busctl --user --timeout=2s --json=short call " + endpoint + " Panel 2>/dev/null || shrew --start-panel"
+        pending = "shrew --panel"
         executable.connectSource(pending)
     }
 
     function openDashboard() {
         expanded = false
-        executable.connectSource("shrew --open-panel")
+        // kstart puts Shrew in its own scope, so it outlives a Plasma restart.
+        executable.connectSource("kstart --application io.github.jc372.shrew >/dev/null 2>&1 || setsid -f shrew >/dev/null 2>&1")
     }
 
     onExpandedChanged: {
@@ -69,7 +69,7 @@ PlasmoidItem {
                 return
             root.pending = ""
             try {
-                root.reading = JSON.parse(JSON.parse(data.stdout).data[0])
+                root.reading = JSON.parse(data.stdout)
             } catch (error) {
                 root.reading = Object.assign({}, root.reading, {stale: true})
             }
@@ -77,7 +77,8 @@ PlasmoidItem {
     }
 
     Timer {
-        interval: 3000
+        // Each reading is a short process, so take them less often on battery.
+        interval: root.reading.onBattery ? 10000 : 5000
         running: true
         repeat: true
         triggeredOnStart: true

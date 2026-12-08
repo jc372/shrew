@@ -28,6 +28,7 @@ def main():
     qInstallMessageHandler(lambda _kind, _context, text: problems.append(text) if '.qml:' in text else None)
     with tempfile.TemporaryDirectory() as test_dir:
         os.environ['XDG_CONFIG_HOME'] = test_dir
+        os.environ['SHREW_STATE_DIR'] = test_dir + '/state'
         app = QGuiApplication([])
         engine, window = create_window(app)
         dashboard = Dashboard(engine, window)

@@ -25,6 +25,7 @@ def wait_until(condition):
 def main():
     with tempfile.TemporaryDirectory() as test_dir:
         os.environ['XDG_CONFIG_HOME'] = test_dir
+        os.environ['SHREW_STATE_DIR'] = test_dir + '/state'
         app = QGuiApplication([])
         settings = QSettings('jc372', 'Shrew Standalone')
         settings.setValue('startPage', '"processes"')
@@ -80,11 +81,27 @@ def main():
             assert dashboard.js_window.property('pumpSensor').isNull()
             assert settings.value('pumpSensorId') == '"b"'
 
+            for key, value in (('sortKey', 'disk'), ('descending', False), ('heatmapMetric', 'rss'), ('batteryHours', 6)):
+                window.setProperty(key, value)
+            window.setProperty('page', window.property('storagePage'))
+            dashboard.call('setOption', 'startPage', 'last')
+            window.setProperty('page', window.property('aioPage'))
+            assert 'today' in dashboard.js_window.property('history').toVariant()
+
+            # Out of sight, the open page is dropped; coming back rebuilds it with the same choice.
+            dashboard.rest()
+            QTest.qWait(700)
+            assert window.findChild(QObject, 'pumpSensorPicker') is None
+            dashboard.wake()
+            assert window.findChild(QObject, 'pumpSensorPicker') is not None
+
             restored_engine, restored_window = create_window(app)
             restored = Dashboard(restored_engine, restored_window)
             try:
                 assert restored_window.property('page') == restored_window.property('aioPage')
                 assert restored_window.property('pumpSensorId') == 'b'
+                assert [restored_window.property(key) for key in ('sortKey', 'descending', 'heatmapMetric', 'batteryHours')] \
+                    == ['disk', False, 'rss', 6]
             finally:
                 restored.close()
                 restored_window.close()

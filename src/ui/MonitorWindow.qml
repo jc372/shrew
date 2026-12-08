@@ -39,10 +39,12 @@ ApplicationWindow {
         setOption("theme", Themes.themes[(index + 1) % Themes.themes.length].key)
     }
 
-    // One clock moves the scene and the shrew. It runs at 24 frames a second, faster with CPU load,
-    // and stops when nobody can see it.
-    readonly property bool moving: motion !== "off" && (motion === "on" || !batteryLive.onBattery)
-        && visible && visibility !== Window.Minimized && !paused
+    // One clock moves the scene and the shrew, faster with CPU load. It stops when nobody can see
+    // it, ticks slowly on battery, and backs off (`strain`, set by shrew.py) if Shrew gets expensive.
+    property bool resting: false
+    property int strain: 0
+    readonly property bool moving: motion !== "off" && visible && !resting && !paused && strain < 4
+    readonly property int frameMs: (motion === "auto" && batteryLive.onBattery ? 125 : 50) * (1 + strain)
     readonly property real cpuNow: cpuLoads.cpu || 0
     property real energy: 0
     property real sceneClock: 20
@@ -50,12 +52,12 @@ ApplicationWindow {
     property real groundShift: 0
     Timer {
         property real last: 0
-        interval: 42
+        interval: monitor.frameMs
         repeat: true
         running: monitor.moving
         onRunningChanged: last = 0
         onTriggered: {
-            const now = Date.now(), seconds = last ? Math.min(0.2, (now - last) / 1000) : 0
+            const now = Date.now(), seconds = last ? Math.min(0.5, (now - last) / 1000) : 0
             last = now
             const goal = monitor.napping ? 0 : 0.25 + 0.75 * Math.sqrt(monitor.cpuNow / 100)
             monitor.energy += (goal - monitor.energy) * Math.min(1, seconds * 2)
@@ -133,7 +135,8 @@ ApplicationWindow {
     function pageIndex(key) { return Math.max(0, pageKeys.indexOf(key)) }
 
     // View options, saved by shrew.py.
-    property string startPage: "overview"
+    property string startPage: "overview"    // a page key, or "last"
+    property string lastPage: "overview"
     property string processView: "list"
     property string coreView: "bars"
     property string sensorView: "list"
@@ -148,7 +151,7 @@ ApplicationWindow {
     }
     onVisibleChanged: {
         if (visible) {
-            const start = pageIndex(startPage)
+            const start = pageIndex(startPage === "last" ? lastPage : startPage)
             page = tabs.some(tab => tab.page === start) ? start : overviewPage
             processHeatmap = processView === "heatmap"
         }
@@ -337,13 +340,17 @@ ApplicationWindow {
         {label: qsTr("Battery model"), value: battery.name ? String(battery.name) : ""}
     ].filter(reading => reading.value !== "")
     property int page: overviewPage
+    onPageChanged: setOption("lastPage", pageKeys[page])
+    onSortKeyChanged: optionChanged("sortKey", sortKey)
+    onDescendingChanged: optionChanged("descending", descending)
+    onHeatmapMetricChanged: optionChanged("heatmapMetric", heatmapMetric)
+    onBatteryHoursChanged: optionChanged("batteryHours", batteryHours)
     property bool processHeatmap: false
     property string heatmapMetric: "cpu"
     signal scanDirectory(string path)
     function showDiskResult(result) { diskMap.showResult(result) }
     function openProcesses(key, heatmap) {
         processQuery = ""
-        search.clear()
         sortKey = key
         descending = true
         heatmapMetric = key
@@ -365,6 +372,7 @@ ApplicationWindow {
     property var diskTrends: ({})
     property string sensorQuery: ""
     property string processQuery: ""
+    signal focusSearch()
     property string sortKey: "cpu"
     property bool descending: true
 
@@ -479,11 +487,58 @@ ApplicationWindow {
 
     function resetBaseline() { previous = null }
 
+    // Records and drive stalls, kept by history.py across launches.
+    property var history: ({})
+    property var driveLog: ({})
+    property string celebration: ""
+    Timer { id: party; interval: 9000; onTriggered: monitor.celebration = "" }
+    function celebrate(text) {
+        celebration = text
+        party.restart()
+    }
+    readonly property var records: [
+        {key: "cpu", label: qsTr("Busiest CPU"), show: percent},
+        {key: "temperature", label: qsTr("Hottest"), show: temperature},
+        {key: "download", label: qsTr("Fastest download"), show: rate},
+        {key: "upload", label: qsTr("Fastest upload"), show: rate}
+    ].map(record => {
+        const today = (history.today || {})[record.key], best = (history.best || {})[record.key]
+        return {label: record.label, value: today ? record.show(today.value) : "—",
+            note: [today && today.note ? today.note : "", best ? qsTr("record %1").arg(record.show(best.value)) : ""].filter(Boolean).join(" · ")}
+    })
+    function eventTime(seconds) { return new Date(seconds * 1000).toLocaleString(Qt.locale(), "ddd d MMM, HH:mm") }
+    // Stalls Shrew measured, kernel errors and abrupt endings in one list. Repeated errors in the same minute fold together.
+    readonly property var driveEvents: {
+        const rows = (history.events || []).map(event => ({time: event.start, bad: event.wait >= 5, count: 1,
+            title: qsTr("%1 stopped responding").arg(event.disk), text: qsTr("Waited about %1").arg(waitText(event.wait * 1000))}))
+        for (const event of driveLog.events || []) {
+            const title = event.kind === "crash" ? qsTr("Computer stopped without shutting down") : qsTr("Drive error")
+            const twin = rows.find(row => row.title === title && event.kind === "error" && Math.abs(row.time - event.time) < 60)
+            if (twin)
+                ++twin.count
+            else
+                rows.push({time: event.time, bad: true, count: 1, title: title,
+                    text: event.kind === "crash" ? qsTr("A freeze, power loss or forced power-off") : event.text})
+        }
+        return rows.sort((a, b) => b.time - a.time).slice(0, 20)
+    }
+
     function usage(current, old) {
         if (!old || current[0] <= old[0] || current[1] < old[1])
             return null
         return Math.max(0, 100 * (1 - (current[1] - old[1]) / (current[0] - old[0])))
     }
+
+    // Average milliseconds per finished request between two samples: 0 when nothing was asked of the drive.
+    function driveWait(now, old) {
+        if (!old || now.length < 8 || old.length < 8)
+            return null
+        const requests = now[3] + now[5] - old[3] - old[5]
+        const spent = now[4] + now[6] - old[4] - old[6]
+        return requests < 0 || spent < 0 ? null : requests ? spent / requests : 0
+    }
+    function waitText(value) { return value === null || value === undefined ? "—" : value === 0 ? qsTr("idle")
+        : value < 10 ? value.toFixed(1) + " ms" : value < 1000 ? value.toFixed(0) + " ms" : (value / 1000).toFixed(1) + " s" }
 
     function ioRows(counters, before, seconds) {
         return Object.keys(counters).sort().map(name => {
@@ -493,7 +548,7 @@ ApplicationWindow {
                 ? (now[index] - old[index]) / seconds : null
             const active = now.length > 2 ? delta(2) : null
             return {name: name, down: delta(0), up: delta(1), received: now[0], sent: now[1],
-                busy: active === null ? null : Math.min(100, active / 10)}
+                busy: active === null ? null : Math.min(100, active / 10), wait: driveWait(now, old)}
         })
     }
 
@@ -506,7 +561,8 @@ ApplicationWindow {
         const result = {}
         for (const row of rows) {
             const old = before[row.name] || {}
-            result[row.name] = {down: appendSample(old.down || [], row.down), up: appendSample(old.up || [], row.up)}
+            result[row.name] = {down: appendSample(old.down || [], row.down), up: appendSample(old.up || [], row.up),
+                wait: appendSample(old.wait || [], row.wait === undefined ? null : row.wait)}
         }
         return result
     }
@@ -530,6 +586,11 @@ ApplicationWindow {
             const earlier = prior.get(row.pid)
             row.cpu = earlier && earlier.start === row.start && seconds > 0
                 ? 100 * Math.max(0, row.ticks - earlier.ticks) / (next.ticksPerSecond * seconds) : null
+            const same = earlier && earlier.start === row.start && seconds > 0
+            row.disk = same && row.io && earlier.io
+                ? Math.max(0, row.io[0] + row.io[1] - earlier.io[0] - earlier.io[1]) / seconds : null
+            row.gpu = same && row.gpuTime !== null && earlier.gpuTime !== null
+                ? Math.min(100, Math.max(0, row.gpuTime - earlier.gpuTime) / (seconds * 1e7)) : null
             return row
         })
         networkRows = ioRows(next.net, old && old.net, seconds)
@@ -569,16 +630,38 @@ ApplicationWindow {
             temperature: temperatures.length ? Math.max(0, temperatures[0].value) : null,
             batteryWatts: live.watts === undefined ? null : live.watts,
             batteryPercent: live.percentage === undefined ? null : live.percentage}
-        const history = {}
+        const points = {}
         for (const key of Object.keys(values)) {
-            const points = trends[key] || []
-            history[key] = appendSample(points, values[key])
+            points[key] = appendSample(trends[key] || [], values[key])
         }
-        trends = history
+        trends = points
         previous = next
         sampleFailed = false
+        if (next.history) {
+            history = next.history
+            const fresh = (next.history.fresh || [])[0]
+            if (fresh)
+                celebrate(fresh === "download" ? qsTr("Fastest download ever!") : qsTr("Fastest upload ever!"))
+        }
     }
 
+    readonly property bool processGpu: processRows.some(row => row.gpuTime !== null && row.gpuTime !== undefined)
+    readonly property var processColumns: [
+        {title: qsTr("Process"), key: "name", size: -1, show: String},
+        {title: qsTr("PID"), key: "pid", size: 68, show: String},
+        {title: qsTr("User"), key: "user", size: 92, show: String, wide: true},
+        {title: qsTr("CPU"), key: "cpu", size: 76, show: value => usageShare(wholeCpu(value))},
+        {title: qsTr("GPU"), key: "gpu", size: 70, show: usageShare, hidden: !processGpu},
+        {title: qsTr("Disk"), key: "disk", size: 92, show: rate},
+        {title: qsTr("Memory"), key: "rss", size: 92, show: amount},
+        {title: qsTr("Threads"), key: "threads", size: 78, show: String, wide: true}
+    ].filter(column => !column.hidden && (!column.wide || room >= 800))
+    readonly property var heatMetrics: [
+        {key: "cpu", title: qsTr("CPU usage"), heading: qsTr("Process CPU heatmap")},
+        {key: "rss", title: qsTr("Resident memory"), heading: qsTr("Process memory heatmap")},
+        {key: "disk", title: qsTr("Disk activity"), heading: qsTr("Process disk heatmap")}
+    ].concat(processGpu || heatmapMetric === "gpu" ? [{key: "gpu", title: qsTr("GPU usage"), heading: qsTr("Process GPU heatmap")}] : [])
+    readonly property var heatMetric: heatMetrics.find(metric => metric.key === heatmapMetric) || heatMetrics[0]
     readonly property var filteredProcesses: {
         const query = processQuery.trim().toLowerCase()
         const exactPid = /^\d+$/.test(query)
@@ -599,7 +682,7 @@ ApplicationWindow {
             descending = !descending
         else {
             sortKey = key
-            descending = key === "cpu" || key === "rss" || key === "threads"
+            descending = key !== "name" && key !== "pid" && key !== "user"
         }
     }
 
@@ -629,7 +712,7 @@ ApplicationWindow {
         sequence: "Ctrl+F"
         onActivated: {
             monitor.page = monitor.processesPage
-            search.forceActiveFocus()
+            focusSearch()
         }
     }
 
@@ -1142,7 +1225,7 @@ ApplicationWindow {
             y: ground.y - height + 11 - hop
             stride: monitor.stride
             effort: monitor.napping ? 0 : hero.still ? 0.5 : monitor.energy
-            asleep: monitor.napping
+            asleep: monitor.napping && !monitor.celebration
             hot: monitor.hotSensors.length > 0
             pixel: Boolean(monitor.look.pixel)
             outfit: monitor.shownOutfit
@@ -1157,9 +1240,26 @@ ApplicationWindow {
             }
             HoverHandler { cursorShape: Qt.PointingHandCursor }
             TapHandler { onTapped: jump.restart() }
+            Connections {
+                target: monitor
+                function onCelebrationChanged() { if (monitor.celebration) jump.restart() }
+            }
+        }
+        Repeater {   // confetti
+            model: monitor.celebration ? 36 : 0
+            Rectangle {
+                required property int index
+                readonly property real fall: (Themes.scatter(index, 3) + monitor.stride * 0.05 + monitor.sceneClock * 0.2) % 1
+                x: card.x + card.width + Themes.scatter(index, 1) * (hero.width - card.width - 40)
+                y: 6 + fall * (ground.y - 14)
+                width: 7
+                height: 11
+                rotation: 360 * fall + index * 40
+                color: [monitor.accent, monitor.mint, monitor.blue, monitor.amber, monitor.violet][index % 5]
+            }
         }
         Rectangle {
-            visible: jump.running || monitor.napping || runner.hot
+            visible: monitor.celebration !== "" || jump.running || monitor.napping || runner.hot
             x: runner.x + runner.width - 18
             y: runner.y - 8
             width: bubble.implicitWidth + 18
@@ -1168,7 +1268,7 @@ ApplicationWindow {
             color: monitor.surface
             border.color: monitor.panelLine
             border.width: monitor.look.line
-            Heading { id: bubble; anchors.centerIn: parent; size: 15; text: jump.running ? qsTr("Squeak!") : runner.hot ? qsTr("Phew!") : qsTr("zzz") }
+            Heading { id: bubble; anchors.centerIn: parent; size: 15; text: monitor.celebration || (jump.running ? qsTr("Squeak!") : runner.hot ? qsTr("Phew!") : qsTr("zzz")) }
         }
         Rectangle {
             id: card
@@ -1243,6 +1343,15 @@ ApplicationWindow {
         }
     }
 
+    // Only the open page exists: hidden ones would cost memory, and CPU on every sample.
+    component LazyPage: Loader {
+        id: lazy
+        property int page
+        default property Component view
+        active: monitor.page === page && !monitor.resting
+        sourceComponent: lazy.view
+    }
+
     component PageScroll: ScrollView {
         id: scroller
         contentWidth: availableWidth
@@ -1258,7 +1367,7 @@ ApplicationWindow {
     // ── Background and menu ──────────────────────────────────────────────────────────
     Backdrop {
         anchors.fill: parent
-        visible: monitor.scene !== "plain" && !monitor.showsPicture
+        visible: monitor.scene !== "plain" && !monitor.showsPicture && !monitor.resting
         scene: visible ? monitor.scene : "plain"
         clock: monitor.sceneClock
         distant: true
@@ -1425,6 +1534,8 @@ ApplicationWindow {
             currentIndex: monitor.page
 
             // ── Overview ──────────────────────────────────────────────────────────────
+            LazyPage {
+                page: monitor.overviewPage
             PageScroll {
                 ColumnLayout {
                     width: parent.width - monitor.look.shadow
@@ -1553,6 +1664,25 @@ ApplicationWindow {
                     }
 
                     GridLayout {
+                        visible: Boolean(monitor.history.today)
+                        Layout.fillWidth: true
+                        columns: monitor.tileColumns
+                        uniformCellWidths: true
+                        columnSpacing: 12
+                        rowSpacing: 12
+                        Heading { text: qsTr("Today's records"); Layout.columnSpan: monitor.tileColumns; Layout.topMargin: 6 }
+                        Repeater {
+                            model: monitor.records
+                            StatTile {
+                                required property var modelData
+                                label: modelData.label
+                                value: modelData.value
+                                note: modelData.note
+                            }
+                        }
+                    }
+
+                    GridLayout {
                         Layout.fillWidth: true
                         columns: monitor.tileColumns
                         uniformCellWidths: true
@@ -1617,8 +1747,11 @@ ApplicationWindow {
                     }
                 }
             }
+            }
 
             // ── Processes ────────────────────────────────────────────────────────────
+            LazyPage {
+                page: monitor.processesPage
             Item {
                 ColumnLayout {
                     anchors.fill: parent
@@ -1630,7 +1763,13 @@ ApplicationWindow {
                             id: search
                             Layout.fillWidth: true
                             hint: qsTr("Filter by process name, PID or user")
+                            text: monitor.processQuery
                             onTextChanged: monitor.processQuery = text
+                            Connections {
+                                target: monitor
+                                function onFocusSearch() { search.forceActiveFocus() }
+                                function onProcessQueryChanged() { search.text = monitor.processQuery }
+                            }
                         }
                         ViewSwitch {
                             options: [{key: "heatmap", title: qsTr("Heatmap")}, {key: "list", title: qsTr("List")}]
@@ -1640,7 +1779,7 @@ ApplicationWindow {
                                     monitor.sortKey = monitor.heatmapMetric
                                     monitor.descending = true
                                 } else {
-                                    monitor.heatmapMetric = monitor.sortKey === "rss" ? "rss" : "cpu"
+                                    monitor.heatmapMetric = monitor.heatMetrics.some(metric => metric.key === monitor.sortKey) ? monitor.sortKey : "cpu"
                                 }
                                 monitor.processHeatmap = key === "heatmap"
                             }
@@ -1666,14 +1805,7 @@ ApplicationWindow {
                         Layout.fillWidth: true
                         spacing: 0
                         Repeater {
-                            model: [
-                                {title: qsTr("Process"), key: "name", size: -1},
-                                {title: qsTr("PID"), key: "pid", size: 68},
-                                {title: qsTr("User"), key: "user", size: 104},
-                                {title: qsTr("CPU"), key: "cpu", size: 80},
-                                {title: qsTr("Resident"), key: "rss", size: 94},
-                                {title: qsTr("Threads"), key: "threads", size: 78}
-                            ]
+                            model: monitor.processColumns
                             Button {
                                 required property var modelData
                                 Layout.fillWidth: modelData.size < 0
@@ -1717,14 +1849,7 @@ ApplicationWindow {
                                     anchors.fill: parent
                                     spacing: 0
                                     Repeater {
-                                        model: [
-                                            {text: process.modelData.name, size: -1},
-                                            {text: String(process.modelData.pid), size: 68},
-                                            {text: process.modelData.user, size: 104},
-                                            {text: monitor.usageShare(monitor.wholeCpu(process.modelData.cpu)), size: 80},
-                                            {text: monitor.amount(process.modelData.rss), size: 94},
-                                            {text: String(process.modelData.threads), size: 78}
-                                        ]
+                                        model: monitor.processColumns.map(column => ({size: column.size, text: column.show(process.modelData[column.key])}))
                                         Label {
                                             required property var modelData
                                             Layout.fillWidth: modelData.size < 0
@@ -1760,14 +1885,14 @@ ApplicationWindow {
                             Layout.fillWidth: true
                             Heading {
                                 Layout.fillWidth: true
-                                text: monitor.heatmapMetric === "rss" ? qsTr("Process memory heatmap") : qsTr("Process CPU heatmap")
+                                text: monitor.heatMetric.heading
                             }
                             Picker {
                                 Layout.preferredWidth: 180
                                 Accessible.name: qsTr("Heatmap metric")
-                                model: [qsTr("CPU usage"), qsTr("Resident memory")]
-                                currentIndex: monitor.heatmapMetric === "rss" ? 1 : 0
-                                onActivated: index => monitor.heatmapMetric = index === 1 ? "rss" : "cpu"
+                                model: monitor.heatMetrics.map(metric => metric.title)
+                                currentIndex: monitor.heatMetrics.indexOf(monitor.heatMetric)
+                                onActivated: index => monitor.heatmapMetric = monitor.heatMetrics[index].key
                             }
                         }
 
@@ -1786,10 +1911,11 @@ ApplicationWindow {
                                     readonly property var entry: modelData.row
                                     readonly property bool grouped: entry.pid === null
                                     // Percent of the whole computer, for both the text and the colour.
-                                    readonly property real used: monitor.heatmapMetric === "rss"
-                                        ? 100 * entry.weight / (monitor.mem.MemTotal || 1) : monitor.wholeCpu(entry.weight) || 0
-                                    readonly property string reading: monitor.heatmapMetric === "rss"
-                                        ? monitor.amount(entry.weight) + "  ·  " + monitor.usageShare(used) : monitor.usageShare(used)
+                                    // Disk has no natural ceiling, so 200 MiB/s counts as full.
+                                    readonly property real used: ({cpu: monitor.wholeCpu(entry.weight) || 0, gpu: entry.weight,
+                                        rss: 100 * entry.weight / (monitor.mem.MemTotal || 1), disk: Math.min(100, entry.weight / 2097152)})[monitor.heatmapMetric]
+                                    readonly property string reading: monitor.heatmapMetric === "rss" ? monitor.amount(entry.weight) + "  ·  " + monitor.usageShare(used)
+                                        : monitor.heatmapMetric === "disk" ? monitor.rate(entry.weight) : monitor.usageShare(used)
                                     x: modelData.x + 1
                                     y: modelData.y + 1
                                     width: Math.max(0, modelData.w - 2)
@@ -1799,7 +1925,8 @@ ApplicationWindow {
                                     hoverEnabled: true
                                     activeFocusOnTab: !grouped && width > 0 && height > 0
                                     Accessible.name: entry.name + (grouped ? "" : " · PID " + entry.pid) + " · "
-                                        + reading + (monitor.heatmapMetric === "rss" ? qsTr(" of memory")
+                                        + reading + (monitor.heatmapMetric === "rss" ? qsTr(" of memory") : monitor.heatmapMetric === "gpu" ? qsTr(" of the GPU")
+                                            : monitor.heatmapMetric === "disk" ? ""
                                             : qsTr(" of total CPU · %1 of one core").arg(monitor.percent(entry.weight)))
                                     ToolTip.visible: hovered
                                     ToolTip.text: Accessible.name
@@ -1834,7 +1961,7 @@ ApplicationWindow {
                                             monitor.sortKey = monitor.heatmapMetric
                                             monitor.descending = true
                                             monitor.processHeatmap = false
-                                            search.text = String(entry.pid)
+                                            monitor.processQuery = String(entry.pid)
                                         }
                                     }
                                 }
@@ -1876,13 +2003,16 @@ ApplicationWindow {
                     Caption {
                         Layout.fillWidth: true
                         wrapMode: Text.Wrap
-                        text: qsTr("CPU is the share of the whole computer. One fully busy core here is %1. Resident memory includes shared pages.")
+                        text: qsTr("CPU is the share of the whole computer. One fully busy core here is %1. Memory includes shared pages. Disk and GPU use are visible for your own processes.")
                             .arg(monitor.percent(monitor.wholeCpu(100)))
                     }
                 }
             }
+            }
 
             // ── CPU & Memory ─────────────────────────────────────────────────────────
+            LazyPage {
+                page: monitor.cpuPage
             PageScroll {
                 ColumnLayout {
                     width: parent.width
@@ -2119,8 +2249,11 @@ ApplicationWindow {
                     }
                 }
             }
+            }
 
             // ── GPU ──────────────────────────────────────────────────────────────────
+            LazyPage {
+                page: monitor.gpuPage
             PageScroll {
                 ColumnLayout {
                     width: parent.width
@@ -2301,8 +2434,11 @@ ApplicationWindow {
                     }
                 }
             }
+            }
 
             // ── Power ────────────────────────────────────────────────────────────────
+            LazyPage {
+                page: monitor.powerPage
             PageScroll {
                 ColumnLayout {
                     width: parent.width
@@ -2435,8 +2571,11 @@ ApplicationWindow {
                     }
                 }
             }
+            }
 
             // ── Storage ──────────────────────────────────────────────────────────────
+            LazyPage {
+                page: monitor.storagePage
             PageScroll {
                 id: storageScroll
                 ColumnLayout {
@@ -2495,6 +2634,70 @@ ApplicationWindow {
                                 note: [modelData.busy === null ? "" : qsTr("%1 busy").arg(monitor.percent(modelData.busy)),
                                     qsTr("since boot: %1 read, %2 written").arg(monitor.amount(modelData.received)).arg(monitor.amount(modelData.sent))
                                 ].filter(Boolean).join(" · ")
+                            }
+                        }
+                    }
+
+                    SectionTitle { text: qsTr("Response time") }
+                    GridLayout {
+                        Layout.fillWidth: true
+                        columns: monitor.room >= 820 ? 2 : 1
+                        uniformCellWidths: true
+                        columnSpacing: 10
+                        rowSpacing: 10
+                        Repeater {
+                            model: monitor.physicalDisks
+                            ChartBox {
+                                required property var modelData
+                                label: modelData.name
+                                value: monitor.waitText(modelData.wait)
+                                series: (monitor.diskTrends[modelData.name] || {}).wait || []
+                                format: monitor.waitText
+                                maxValue: Math.max(10, ...series)
+                                accent: monitor.amber
+                                chartHeight: 70
+                                note: qsTr("Average wait per request. SSDs usually stay under a few ms.")
+                            }
+                        }
+                    }
+
+                    SectionTitle { text: qsTr("Freeze log") }
+                    Panel {
+                        implicitHeight: freezeBody.implicitHeight + 24
+                        ColumnLayout {
+                            id: freezeBody
+                            anchors.left: parent.left
+                            anchors.right: parent.right
+                            anchors.top: parent.top
+                            anchors.margins: 12
+                            spacing: 8
+                            Caption {
+                                visible: !monitor.driveEvents.length
+                                text: monitor.driveLog.events ? qsTr("No stalls, drive errors or sudden stops found.") : qsTr("Reading the system log…")
+                            }
+                            Repeater {
+                                model: monitor.driveEvents
+                                RowLayout {
+                                    id: event
+                                    required property var modelData
+                                    Layout.fillWidth: true
+                                    spacing: 10
+                                    Rectangle { implicitWidth: 10; implicitHeight: 10; radius: Math.min(5, monitor.look.radius); color: event.modelData.bad ? monitor.heatRed : monitor.heatYellow }
+                                    Caption { text: monitor.eventTime(event.modelData.time); Layout.preferredWidth: 130 }
+                                    Label {
+                                        text: event.modelData.title + (event.modelData.count > 1 ? " ×" + event.modelData.count : "")
+                                        color: monitor.ink
+                                        font.pixelSize: 13
+                                        font.weight: Font.DemiBold
+                                    }
+                                    Caption { text: event.modelData.text; Layout.fillWidth: true; elide: Text.ElideRight }
+                                }
+                            }
+                            Caption {
+                                Layout.fillWidth: true
+                                wrapMode: Text.Wrap
+                                text: monitor.driveLog.available === false ? qsTr("The system log isn't readable, so only stalls measured by Shrew are listed.")
+                                    : qsTr("Stalls are measured while Shrew or its tray icon runs. Errors come from the last week of the system log, and sudden stops from the last eight startups.")
                             }
                         }
                     }
@@ -2670,6 +2873,7 @@ ApplicationWindow {
                     }
                 }
             }
+            }
 
             DiskMap {
                 id: diskMap
@@ -2686,6 +2890,8 @@ ApplicationWindow {
             }
 
             // ── Network ──────────────────────────────────────────────────────────────
+            LazyPage {
+                page: monitor.networkPage
             PageScroll {
                 ColumnLayout {
                     width: parent.width
@@ -2730,8 +2936,11 @@ ApplicationWindow {
                     }
                 }
             }
+            }
 
             // ── Sensors ──────────────────────────────────────────────────────────────
+            LazyPage {
+                page: monitor.sensorsPage
             PageScroll {
                 id: sensorsScroll
                 ColumnLayout {
@@ -2746,7 +2955,8 @@ ApplicationWindow {
                             Layout.preferredWidth: 190
                             Accessible.name: qsTr("Filter temperature sensors")
                             hint: qsTr("Filter sensors")
-                            onTextChanged: monitor.sensorQuery = text
+                            text: monitor.sensorQuery
+                            onTextEdited: monitor.sensorQuery = text
                         }
                         ViewSwitch {
                             options: [{key: "bars", title: qsTr("Bars")}, {key: "list", title: qsTr("Cards")}]
@@ -2899,8 +3109,11 @@ ApplicationWindow {
                     }
                 }
             }
+            }
 
             // ── System ───────────────────────────────────────────────────────────────
+            LazyPage {
+                page: monitor.systemPage
             PageScroll {
                 ColumnLayout {
                     width: parent.width
@@ -2981,7 +3194,10 @@ ApplicationWindow {
                     }
                 }
             }
+            }
 
+            LazyPage {
+                page: monitor.aioPage
             PageScroll {
                 ColumnLayout {
                     width: parent.width
@@ -3027,7 +3243,7 @@ ApplicationWindow {
                         textRole: "name"
                         valueRole: "id"
                         model: [{id: "", name: qsTr("Select a pump sensor")}].concat(monitor.pumpChoices)
-                        currentIndex: Math.max(0, indexOfValue(monitor.pumpSensorId))
+                        currentIndex: 1 + monitor.pumpChoices.findIndex(sensor => sensor.id === monitor.pumpSensorId)
                         onActivated: index => monitor.setOption("pumpSensorId", valueAt(index))
                     }
                     Caption {
@@ -3036,8 +3252,11 @@ ApplicationWindow {
                     }
                 }
             }
+            }
 
             // ── Customize ────────────────────────────────────────────────────────────
+            LazyPage {
+                page: monitor.customizePage
             PageScroll {
                 id: customize
                 ColumnLayout {
@@ -3155,14 +3374,14 @@ ApplicationWindow {
                     }
                     Choice {
                         label: qsTr("Motion")
-                        note: qsTr("Auto holds the scene still on battery to save power.")
+                        note: qsTr("Auto slows down on battery. Scenes also slow down, or stop, if Shrew starts using too much CPU.")
                         options: [{key: "auto", title: qsTr("Auto")}, {key: "on", title: qsTr("Always")}, {key: "off", title: qsTr("Still")}]
                         current: monitor.motion
                         onPicked: key => monitor.setOption("motion", key)
                     }
                     Choice {
                         label: qsTr("Open Shrew on")
-                        options: monitor.tabs.filter(tab => tab.key !== "diskmap" && tab.key !== "customize")
+                        options: [{key: "last", title: qsTr("Last page used")}].concat(monitor.tabs.filter(tab => tab.key !== "diskmap" && tab.key !== "customize"))
                         current: monitor.startPage
                         onPicked: key => monitor.setOption("startPage", key)
                     }
@@ -3176,6 +3395,7 @@ ApplicationWindow {
                         }
                     }
                 }
+            }
             }
         }
     }
