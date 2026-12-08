@@ -33,8 +33,8 @@ App-menu launch and ARM64 native package installation remain unverified for
 
 ## In flight
 
-- Branch `themes` (2026-12-08) starts from `6e408b9`, the newest app code before the
-  Plasma widget merge on `release/0.1.1`. It adds seven themes, live scenes, the running
+- Branch `themes` (merged to `main` 2026-12-08) started from `6e408b9`, the newest app code before the
+  Plasma widget merge on `release/0.1.1`. It added seven themes, live scenes, the running
   shrew, a side menu, and the Customize page. Checked offscreen on ARM64 with Vulkan and
   software rendering. `keep_budget` holds Shrew to about 6% of one core.
   Installed for the user on the ARM64 Zenbook and opened from its desktop entry under Plasma Wayland.
