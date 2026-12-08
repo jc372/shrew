@@ -10,7 +10,7 @@ from PySide6.QtGui import QGuiApplication
 from PySide6.QtTest import QTest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'src'))
-from shrew import Dashboard, create_window
+from shrew import Dashboard, create_window, ping_reply
 
 
 def wait_until(condition):
@@ -101,6 +101,24 @@ def main():
             for load, raging in (([95, 10, 95], False), ([95, 90, 95], True), ([70, 70, 70], True), ([20, 20, 20], False)):
                 dashboard.set('trends', {'cpu': load})
                 assert window.property('raging') == raging, load
+
+            # Ping parsing and a late reply, without sending anything.
+            assert window.property('pingTarget') == 'off' and dashboard.ping is None
+            assert ping_reply('64 bytes from 1.1.1.1: icmp_seq=7 ttl=57 time=12.5 ms') == (7, 12.5)
+            assert ping_reply('no answer yet for icmp_seq=8') == (8, None)
+            assert ping_reply('From 10.0.0.2 icmp_seq=9 Destination Host Unreachable') == (9, None)
+            assert ping_reply('PING 1.1.1.1 (1.1.1.1) 56(84) bytes of data.') is None
+            for key, spent in (('1:1', 10), ('1:2', None), ('1:3', 14), ('1:2', 900)):
+                dashboard.call('acceptPing', key, spent)
+            assert dashboard.js_window.property('pingTimes').toVariant() == [10, 900, 14]
+
+            # Heat slowdowns show at once and stay readable for ten seconds.
+            for moment, active, spent, expected in ((100, [], 0, []), (102, ['GPU'], 0, ['GPU']), (104, [], 1000, ['CPU']),
+                                                    (110, [], 1000, ['CPU']), (120, [], 1000, [])):
+                now = {'time': moment, 'slowdown': {'active': active, 'cpuMs': spent}}
+                dashboard.call('noteSlowdown', now, before if moment > 100 else None)
+                before = now
+                assert dashboard.js_window.property('slowed').toVariant() == expected, moment
 
             # Out of sight, the open page is dropped; coming back rebuilds it with the same choice.
             dashboard.rest()

@@ -76,9 +76,24 @@ def process_gpu(entry, seen):
     return max(engines.values()) if engines else None
 
 
+def app_sockets(text):
+    """{pid: {connection: bytes sent and received}} from `ss -tinpHO`, without traffic inside this computer."""
+    apps = {}
+    for line in text.splitlines():
+        cells = line.split()
+        owner = re.search(r"\bpid=(\d+)", line)
+        if len(cells) < 5 or not owner or re.match(r"127\.|\[::1\]|\[::ffff:127\.", cells[4]):
+            continue
+        counts = re.findall(r"\bbytes_(?:sent|received):(\d+)", line)
+        apps.setdefault(int(owner[1]), {})[cells[3] + ">" + cells[4]] = sum(map(int, counts))
+    return apps
+
+
 def processes(gpu=False):
     rows = []
     clients = set()
+    # Only TCP keeps a byte count per connection, and only your own apps are visible.
+    sockets = app_sockets(command_line("ss", "-tinpHO")) if gpu and shutil.which("ss") else None
     me = os.getuid()
     for entry in os.scandir(PROC):
         if not entry.name.isdecimal() or int(entry.name) == os.getpid():
@@ -104,6 +119,7 @@ def processes(gpu=False):
             "rss": max(0, int(parts[21])) * PAGE, "user": username(uid),
             "io": process_io(entry.path) if mine else None,
             "gpuTime": process_gpu(entry.path, clients) if gpu and mine else None,
+            "sockets": sockets.get(int(entry.name), {}) if sockets is not None and mine else None,
         })
     return rows
 
@@ -567,8 +583,10 @@ def nvidia_gpus():
               "maxClock": "clocks.max.graphics", "memoryClock": "clocks.mem",
               "fanPercent": "fan.speed", "powerLimit": "power.limit", "performance": "pstate",
               "linkGeneration": "pcie.link.gen.current", "linkWidth": "pcie.link.width.current"}
+    heat = {"heatSlowdown": "clocks_throttle_reasons.sw_thermal_slowdown",
+            "heatSlowdownHard": "clocks_throttle_reasons.hw_thermal_slowdown"}
 
-    for fields in ({**base, **extras}, base):
+    for fields in ({**base, **extras, **heat}, {**base, **extras}, base):
         try:
             output = subprocess.check_output(
                 ["nvidia-smi", "--query-gpu=" + ",".join(fields.values()), "--format=csv,noheader,nounits"],
@@ -591,7 +609,9 @@ def nvidia_gpus():
         address = pci_address(row.pop("address")) or f"nvidia:{len(rows)}"
         values = {}
         for key, part in row.items():
-            if key in {"driverVersion", "performance"}:
+            if key in heat:
+                values[key] = part == "Active"
+            elif key in {"driverVersion", "performance"}:
                 if part and not part.startswith("["):
                     values[key] = part
             else:
@@ -600,6 +620,48 @@ def nvidia_gpus():
                     values[key] = value * 1048576 if key in {"memory", "total"} else value
         rows.append(gpu_record(name, address, "nvidia", **values))
     return rows
+
+
+def slowdowns(gpus):
+    """Parts the kernel or a driver is slowing down because of heat. Ordinary power limits don't count."""
+    active, available = set(), False
+    for device in SYS.glob("class/thermal/cooling_device*"):
+        kind = read(device / "type")
+        if re.match(r"(thermal-)?(cpufreq|cpuidle|devfreq)-|Processor$|intel_powerclamp$", kind):
+            available = True
+            if (numeric(device / "cur_state") or 0) > 0:
+                active.add("CPU" if "devfreq" not in kind else "GPU" if "gpu" in kind else kind.split("devfreq-")[-1])
+    # Intel counts the time spent throttled; the dashboard compares two samples.
+    cpu_ms = numeric(SYS / "devices/system/cpu/cpu0/thermal_throttle/package_throttle_total_time_ms")
+    for card in SYS.glob("class/drm/card[0-9]"):
+        # Asking a sleeping GPU would wake it.
+        if read(card / "device/power/runtime_status") not in {"active", "unsupported"}:
+            continue
+        for pattern in ("gt/gt*/throttle_reason_thermal", "gt/gt*/throttle_reason_prochot",
+                        "device/tile*/gt*/freq*/throttle/reason_thermal", "device/tile*/gt*/freq*/throttle/reason_prochot"):
+            for path in card.glob(pattern):
+                available = True
+                if read(path) == "1":
+                    active.add("GPU")
+    for gpu in gpus:
+        if "heatSlowdown" in gpu:
+            available = True
+            if gpu["heatSlowdown"] or gpu["heatSlowdownHard"]:
+                active.add("GPU")
+    return {"active": sorted(active), "available": available or cpu_ms is not None, "cpuMs": cpu_ms}
+
+
+def wifi_link(text):
+    """Signal, band and link speeds from `iw dev NAME link`."""
+    def find(pattern):
+        match = re.search(pattern, text)
+        return float(match[1]) if match else None
+    signal = find(r"signal: (-?\d+)")
+    if signal is None:
+        return None
+    clock = find(r"freq: ([\d.]+)")
+    return {"signal": signal, "band": None if clock is None else "2.4" if clock < 3000 else "5" if clock < 5925 else "6",
+            "width": find(r"tx bitrate:.* (\d+)MHz"), "receive": find(r"rx bitrate: ([\d.]+)"), "send": find(r"tx bitrate: ([\d.]+)")}
 
 
 def sample(details, quick, graphics, process_graphics=False):
@@ -648,6 +710,7 @@ def sample(details, quick, graphics, process_graphics=False):
             device = SYS / "class/net" / name
             network_info[name] = {
                 "state": read(device / "operstate"), "speed": numeric(device / "speed"),
+                "wifi": wifi_link(command_line("iw", "dev", name, "link")) if (device / "phy80211").exists() else None,
             }
     load = read(PROC / "loadavg").split()
     pressure = {}
@@ -673,7 +736,7 @@ def sample(details, quick, graphics, process_graphics=False):
         "model": model[1] if model else read(SYS / "devices/virtual/dmi/id/product_name"),
         "pressure": pressure, "processes": [] if quick else processes(process_graphics),
         "mounts": storage() if details else [], "temperatures": temperatures, "temperatureAlerts": temperature_alerts,
-        "gpus": gpus, "power": power,
+        "gpus": gpus, "power": power, "slowdown": slowdowns(gpus),
     }
 
 
@@ -936,6 +999,9 @@ if __name__ == "__main__":
         result = system_info()
     elif "--fans" in sys.argv:
         result = fan_speeds()
+    elif "--games" in sys.argv:
+        from games import latest
+        result = latest()
     elif "--drive-log" in sys.argv:
         from history import drive_log
         result = drive_log()

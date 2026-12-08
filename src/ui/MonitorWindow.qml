@@ -128,9 +128,9 @@ ApplicationWindow {
     }
 
     // Pages, in tab order. The keys are what the "Open on" option stores.
-    readonly property var pageKeys: ["overview", "processes", "cpu", "gpu", "power", "storage", "diskmap", "network", "sensors", "system", "aio", "customize"]
+    readonly property var pageKeys: ["overview", "processes", "cpu", "gpu", "power", "storage", "diskmap", "network", "sensors", "system", "aio", "games", "customize"]
     readonly property var pageTitles: [qsTr("Overview"), qsTr("Processes"), qsTr("CPU & Memory"), qsTr("GPU"), qsTr("Power"),
-        qsTr("Storage"), qsTr("Disk Map"), qsTr("Network"), qsTr("Sensors"), qsTr("System"), qsTr("AIO"), qsTr("Customize")]
+        qsTr("Storage"), qsTr("Disk Map"), qsTr("Network"), qsTr("Sensors"), qsTr("System"), qsTr("AIO"), qsTr("Games"), qsTr("Customize")]
     readonly property int overviewPage: 0
     readonly property int processesPage: 1
     readonly property int cpuPage: 2
@@ -142,7 +142,8 @@ ApplicationWindow {
     readonly property int sensorsPage: 8
     readonly property int systemPage: 9
     readonly property int aioPage: 10
-    readonly property int customizePage: 11
+    readonly property int gamesPage: 11
+    readonly property int customizePage: 12
     // Pages whose sample needs --details (mounts, disk models, interface state).
     readonly property bool needsDetails: page === storagePage || page === networkPage
     readonly property var tabs: pageKeys.map((key, index) => ({key: key, title: pageTitles[index], page: index}))
@@ -502,6 +503,45 @@ ApplicationWindow {
 
     function resetBaseline() { previous = null }
 
+    // Frame rates from MangoHud, read by games.py while the Games page is open.
+    property var games: ({})
+    readonly property var game: games.game || null
+    function frameRate(value) { return value === null || value === undefined ? "—" : value.toFixed(0) + " FPS" }
+    function milliseconds(value) { return value === null || value === undefined ? "—" : value.toFixed(value < 10 ? 1 : 0) + " ms" }
+
+    // Ping, off until a target is picked. shrew.py runs it and reports each packet; ms is null when it got lost.
+    property string pingTarget: "off"    // off, router, cloudflare, google
+    property bool pingMissing: false
+    property var pings: []
+    readonly property var pingTimes: pings.filter(ping => ping.ms !== null).map(ping => ping.ms)
+    readonly property var lastPing: pings.length ? pings[pings.length - 1] : null
+    readonly property var pingJitter: pingTimes.length < 2 ? null
+        : pingTimes.slice(1).reduce((sum, value, index) => sum + Math.abs(value - pingTimes[index]), 0) / (pingTimes.length - 1)
+    function clearPings() { pings = [] }
+    function acceptPing(key, ms) {
+        const late = pings.findIndex(ping => ping.key === key)   // a reply after "no answer yet"
+        pings = late < 0 ? pings.concat({key: key, ms: ms}).slice(-60) : pings.map((ping, index) => index === late ? {key: key, ms: ms} : ping)
+    }
+    function signalWord(dbm) { return dbm >= -60 ? qsTr("Strong") : dbm >= -70 ? qsTr("Good") : dbm >= -80 ? qsTr("Weak") : qsTr("Very weak") }
+    readonly property var wifiLinks: Object.keys(snapshot.networkInfo || {})
+        .map(name => ({name: name, link: snapshot.networkInfo[name].wifi})).filter(row => row.link)
+
+    // Parts being slowed down by heat, held for ten seconds so a brief dip is readable.
+    property var slowed: []
+    property real slowedAt: 0
+    function noteSlowdown(next, old) {
+        const now = next.slowdown || {}, before = old && old.slowdown || {}
+        const parts = (now.active || []).slice()
+        // Intel: throttled for more than 5% of the time since the last sample.
+        if (now.cpuMs != null && before.cpuMs != null && now.cpuMs - before.cpuMs > (next.time - old.time) * 50 && !parts.includes("CPU"))
+            parts.unshift("CPU")
+        if (parts.length) {
+            slowed = parts
+            slowedAt = next.time
+        } else if (slowed.length && next.time - slowedAt > 10)
+            slowed = []
+    }
+
     // Records and drive stalls, kept by history.py across launches.
     property var history: ({})
     property var driveLog: ({})
@@ -606,8 +646,12 @@ ApplicationWindow {
                 ? Math.max(0, row.io[0] + row.io[1] - earlier.io[0] - earlier.io[1]) / seconds : null
             row.gpu = same && row.gpuTime !== null && earlier.gpuTime !== null
                 ? Math.min(100, Math.max(0, row.gpuTime - earlier.gpuTime) / (seconds * 1e7)) : null
+            // Per connection, because a closed one takes its count with it.
+            row.net = same && row.sockets && earlier.sockets ? Object.keys(row.sockets).reduce((sum, key) =>
+                sum + Math.max(0, row.sockets[key] - (earlier.sockets[key] || 0)), 0) / seconds : null
             return row
         })
+        noteSlowdown(next, old)
         networkRows = ioRows(next.net, old && old.net, seconds)
         diskRows = ioRows(next.disks, old && old.disks, seconds)
         cpuLoads = loads
@@ -643,6 +687,7 @@ ApplicationWindow {
             receive: total(networkRows, "down"), send: total(networkRows, "up"),
             diskRead: total(physicalDisks, "down"), diskWrite: total(physicalDisks, "up"),
             temperature: temperatures.length ? Math.max(0, temperatures[0].value) : null,
+            wifi: wifiLinks.length ? wifiLinks[0].link.signal + 100 : null,
             batteryWatts: live.watts === undefined ? null : live.watts,
             batteryPercent: live.percentage === undefined ? null : live.percentage}
         const points = {}
@@ -661,6 +706,7 @@ ApplicationWindow {
     }
 
     readonly property bool processGpu: processRows.some(row => row.gpuTime !== null && row.gpuTime !== undefined)
+    readonly property bool processNet: processRows.some(row => Boolean(row.sockets))
     readonly property var processColumns: [
         {title: qsTr("Process"), key: "name", size: -1, show: String},
         {title: qsTr("PID"), key: "pid", size: 68, show: String},
@@ -668,6 +714,7 @@ ApplicationWindow {
         {title: qsTr("CPU"), key: "cpu", size: 76, show: value => usageShare(wholeCpu(value))},
         {title: qsTr("GPU"), key: "gpu", size: 70, show: usageShare, hidden: !processGpu},
         {title: qsTr("Disk"), key: "disk", size: 92, show: rate},
+        {title: qsTr("Network"), key: "net", size: 92, show: rate, hidden: !processNet},
         {title: qsTr("Memory"), key: "rss", size: 92, show: amount},
         {title: qsTr("Threads"), key: "threads", size: 78, show: String, wide: true}
     ].filter(column => !column.hidden && (!column.wide || room >= 800))
@@ -675,7 +722,8 @@ ApplicationWindow {
         {key: "cpu", title: qsTr("CPU usage"), heading: qsTr("Process CPU heatmap")},
         {key: "rss", title: qsTr("Resident memory"), heading: qsTr("Process memory heatmap")},
         {key: "disk", title: qsTr("Disk activity"), heading: qsTr("Process disk heatmap")}
-    ].concat(processGpu || heatmapMetric === "gpu" ? [{key: "gpu", title: qsTr("GPU usage"), heading: qsTr("Process GPU heatmap")}] : [])
+    ].concat(processNet || heatmapMetric === "net" ? [{key: "net", title: qsTr("Network activity"), heading: qsTr("Process network heatmap")}] : [])
+     .concat(processGpu || heatmapMetric === "gpu" ? [{key: "gpu", title: qsTr("GPU usage"), heading: qsTr("Process GPU heatmap")}] : [])
     readonly property var heatMetric: heatMetrics.find(metric => metric.key === heatmapMetric) || heatMetrics[0]
     readonly property var filteredProcesses: {
         const query = processQuery.trim().toLowerCase()
@@ -1542,11 +1590,12 @@ ApplicationWindow {
 
         Caption {
             Layout.fillWidth: true
-            visible: monitor.sampleFailed || monitor.batteryProblem !== "" || monitor.hotSensors.length > 0
+            visible: monitor.sampleFailed || monitor.batteryProblem !== "" || monitor.hotSensors.length > 0 || monitor.slowed.length > 0
             color: monitor.amber
             wrapMode: Text.Wrap
             text: monitor.sampleFailed ? qsTr("A sample failed. Displayed readings may be stale.")
                 : monitor.batteryProblem !== "" ? monitor.batteryProblem
+                : monitor.slowed.length ? qsTr("Running slower to cool down · %1").arg(monitor.slowed.join(", "))
                 : qsTr("Temperature limit reached · %1").arg(monitor.hotSensors.map(
                     sensor => sensor.name + " " + monitor.temperature(sensor.value)).join(", "))
         }
@@ -1934,11 +1983,12 @@ ApplicationWindow {
                                     readonly property var entry: modelData.row
                                     readonly property bool grouped: entry.pid === null
                                     // Percent of the whole computer, for both the text and the colour.
-                                    // Disk has no natural ceiling, so 200 MiB/s counts as full.
+                                    // Disk and network have no natural ceiling, so 200 MiB/s and 100 Mbit/s count as full.
                                     readonly property real used: ({cpu: monitor.wholeCpu(entry.weight) || 0, gpu: entry.weight,
-                                        rss: 100 * entry.weight / (monitor.mem.MemTotal || 1), disk: Math.min(100, entry.weight / 2097152)})[monitor.heatmapMetric]
+                                        rss: 100 * entry.weight / (monitor.mem.MemTotal || 1), disk: Math.min(100, entry.weight / 2097152),
+                                        net: Math.min(100, entry.weight / 125000)})[monitor.heatmapMetric]
                                     readonly property string reading: monitor.heatmapMetric === "rss" ? monitor.amount(entry.weight) + "  ·  " + monitor.usageShare(used)
-                                        : monitor.heatmapMetric === "disk" ? monitor.rate(entry.weight) : monitor.usageShare(used)
+                                        : monitor.heatmapMetric === "disk" || monitor.heatmapMetric === "net" ? monitor.rate(entry.weight) : monitor.usageShare(used)
                                     x: modelData.x + 1
                                     y: modelData.y + 1
                                     width: Math.max(0, modelData.w - 2)
@@ -1949,7 +1999,7 @@ ApplicationWindow {
                                     activeFocusOnTab: !grouped && width > 0 && height > 0
                                     Accessible.name: entry.name + (grouped ? "" : " · PID " + entry.pid) + " · "
                                         + reading + (monitor.heatmapMetric === "rss" ? qsTr(" of memory") : monitor.heatmapMetric === "gpu" ? qsTr(" of the GPU")
-                                            : monitor.heatmapMetric === "disk" ? ""
+                                            : monitor.heatmapMetric === "disk" || monitor.heatmapMetric === "net" ? ""
                                             : qsTr(" of total CPU · %1 of one core").arg(monitor.percent(entry.weight)))
                                     ToolTip.visible: hovered
                                     ToolTip.text: Accessible.name
@@ -2026,7 +2076,7 @@ ApplicationWindow {
                     Caption {
                         Layout.fillWidth: true
                         wrapMode: Text.Wrap
-                        text: qsTr("CPU is the share of the whole computer. One fully busy core here is %1. Memory includes shared pages. Disk and GPU use are visible for your own processes.")
+                        text: qsTr("CPU is the share of the whole computer. One fully busy core here is %1. Memory includes shared pages. Disk, network and GPU use are visible for your own processes. Network counts TCP only, so some video and game traffic is missing.")
                             .arg(monitor.percent(monitor.wholeCpu(100)))
                     }
                 }
@@ -2244,6 +2294,13 @@ ApplicationWindow {
                             label: qsTr("Load average")
                             value: (monitor.snapshot.load || []).join("  ")
                             note: qsTr("1, 5 and 15 minutes")
+                        }
+                        StatTile {
+                            readonly property var state: monitor.snapshot.slowdown || {}
+                            label: qsTr("Slowed by heat")
+                            value: monitor.slowed.length ? monitor.slowed.join(", ") : state.available ? qsTr("No") : qsTr("Not reported")
+                            valueColor: monitor.slowed.length ? monitor.heatRed : monitor.ink
+                            note: monitor.slowed.length ? qsTr("running slower to cool down") : state.available ? qsTr("CPU and GPU running freely") : ""
                         }
                     }
 
@@ -2920,6 +2977,46 @@ ApplicationWindow {
                     width: parent.width
                     spacing: 10
 
+                    Choice {
+                        label: qsTr("Ping")
+                        options: [{key: "off", title: qsTr("Off")}, {key: "router", title: qsTr("My router")},
+                            {key: "cloudflare", title: "Cloudflare"}, {key: "google", title: "Google"}]
+                        current: monitor.pingTarget
+                        onPicked: key => monitor.setOption("pingTarget", key)
+                        note: monitor.pingMissing ? qsTr("The ping command isn't installed.")
+                            : monitor.pingTarget === "off" ? qsTr("See lag, jitter and lost packets. Shrew sends one small packet a second to the place you pick.")
+                            : qsTr("One packet a second, also while Shrew is minimized. If your router is slow too, the problem is at home, not your provider.")
+                    }
+                    ChartBox {
+                        visible: monitor.pingTarget !== "off"
+                        label: qsTr("Last 60 pings")
+                        value: !monitor.lastPing ? "—" : monitor.lastPing.ms === null ? qsTr("no reply") : monitor.milliseconds(monitor.lastPing.ms)
+                        format: monitor.milliseconds
+                        series: monitor.pingTimes
+                        maxValue: Math.max(20, ...series)
+                        accent: monitor.amber
+                        chartHeight: 80
+                        note: monitor.pings.length ? qsTr("Jitter %1 · %2 of %3 lost").arg(monitor.milliseconds(monitor.pingJitter))
+                            .arg(monitor.pings.length - monitor.pingTimes.length).arg(monitor.pings.length) : qsTr("Waiting for a reply…")
+                    }
+                    Repeater {
+                        model: monitor.wifiLinks
+                        ChartBox {
+                            required property var modelData
+                            required property int index
+                            readonly property var link: modelData.link
+                            label: qsTr("Wi-Fi signal") + (monitor.wifiLinks.length > 1 ? " · " + modelData.name : "")
+                            value: monitor.signalWord(link.signal) + "  " + link.signal + " dBm"
+                            format: value => (value - 100).toFixed(0) + " dBm"
+                            series: index ? [] : monitor.trends.wifi || []
+                            maxValue: 80
+                            accent: monitor.violet
+                            chartHeight: 80
+                            note: [link.band ? qsTr("%1 GHz band").arg(link.band) : "", link.width ? qsTr("%1 MHz wide").arg(link.width) : "",
+                                link.receive ? qsTr("↓ %1 Mbit/s").arg(link.receive.toFixed(0)) : "", link.send ? qsTr("↑ %1 Mbit/s").arg(link.send.toFixed(0)) : ""]
+                                .filter(Boolean).join(" · ")
+                        }
+                    }
                     Heading { text: qsTr("Network interfaces") }
                     TemperatureGrid { readings: monitor.networkTemperatures }
                     Caption { visible: !monitor.networkRows.length; text: qsTr("No network interfaces reported") }
@@ -3272,6 +3369,98 @@ ApplicationWindow {
                     Caption {
                         visible: !monitor.pumpChoices.length
                         text: qsTr("No RPM sensors reported.")
+                    }
+                }
+            }
+            }
+
+            // ── Games ────────────────────────────────────────────────────────────────
+            LazyPage {
+                page: monitor.gamesPage
+            PageScroll {
+                ColumnLayout {
+                    width: parent.width
+                    spacing: 12
+
+                    Heading { literal: Boolean(monitor.game); text: monitor.game ? monitor.game.name : qsTr("Games"); Layout.fillWidth: true; elide: Text.ElideRight }
+                    Caption {
+                        visible: Boolean(monitor.game)
+                        text: !monitor.game ? "" : monitor.game.active ? qsTr("Playing now · numbers cover the last minute")
+                            : qsTr("Last played %1 · numbers cover the final minute").arg(monitor.when(monitor.game.time))
+                    }
+                    GridLayout {
+                        visible: Boolean(monitor.game)
+                        Layout.fillWidth: true
+                        columns: monitor.tileColumns
+                        uniformCellWidths: true
+                        columnSpacing: 12
+                        rowSpacing: 12
+                        Repeater {
+                            model: monitor.game ? [
+                                {label: monitor.game.active ? qsTr("Right now") : qsTr("At the end"), value: monitor.frameRate(monitor.game.fps), note: ""},
+                                {label: qsTr("Average"), value: monitor.frameRate(monitor.game.average), note: ""},
+                                {label: qsTr("1% low"), value: monitor.frameRate(monitor.game.low), note: qsTr("the slowest moments")},
+                                {label: qsTr("Worst stutter"), value: monitor.milliseconds(monitor.game.worst), note: qsTr("longest single frame")}
+                            ] : []
+                            StatTile {
+                                required property var modelData
+                                label: modelData.label
+                                value: modelData.value
+                                note: modelData.note
+                            }
+                        }
+                    }
+                    ChartBox {
+                        visible: Boolean(monitor.game)
+                        label: qsTr("Frames per second")
+                        value: monitor.game ? monitor.frameRate(monitor.game.fps) : ""
+                        format: monitor.frameRate
+                        series: monitor.game ? monitor.game.rates : []
+                        maxValue: Math.max(60, ...series)
+                        note: qsTr("Higher and flatter is smoother")
+                    }
+                    ChartBox {
+                        visible: Boolean(monitor.game)
+                        label: qsTr("Stutter")
+                        value: monitor.game ? monitor.milliseconds(monitor.game.stutters[monitor.game.stutters.length - 1]) : ""
+                        format: monitor.milliseconds
+                        series: monitor.game ? monitor.game.stutters : []
+                        maxValue: Math.max(34, ...series)
+                        accent: monitor.amber
+                        note: qsTr("Longest frame in each second. Spikes are hitches you can feel.")
+                    }
+                    Panel {
+                        implicitHeight: gameSetup.implicitHeight + 28
+                        ColumnLayout {
+                            id: gameSetup
+                            anchors.left: parent.left
+                            anchors.right: parent.right
+                            anchors.top: parent.top
+                            anchors.margins: 14
+                            spacing: 8
+                            Heading { text: qsTr("Track a game"); size: 16 }
+                            Caption {
+                                Layout.fillWidth: true
+                                wrapMode: Text.Wrap
+                                text: monitor.games.installed === false
+                                    ? qsTr("First install MangoHud from your app store or package manager. Then, in Steam, right-click a game, open Properties and paste this into Launch Options:")
+                                    : qsTr("In Steam, right-click a game, open Properties and paste this into Launch Options:")
+                            }
+                            RowLayout {
+                                Label { text: "shrew --game %command%"; color: monitor.ink; font.family: "monospace"; textFormat: Text.PlainText }
+                                ActionButton {
+                                    id: copyGame
+                                    text: copyGameTimer.running ? qsTr("Copied") : qsTr("Copy")
+                                    onClicked: { monitor.copyText("shrew --game %command%"); copyGameTimer.restart() }
+                                    Timer { id: copyGameTimer; interval: 2000 }
+                                }
+                            }
+                            Caption {
+                                Layout.fillWidth: true
+                                wrapMode: Text.Wrap
+                                text: qsTr("For other games, put shrew --game in front of the command. MangoHud's overlay shows in the game too. The Flatpak version of Steam can't run this command.")
+                            }
+                        }
                     }
                 }
             }

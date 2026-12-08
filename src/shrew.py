@@ -20,7 +20,7 @@ if __name__ == '__main__':
     except (AttributeError, OSError):
         pass
 
-from PySide6.QtCore import QEvent, QObject, QProcess, QSettings, QTimer, QUrl, Qt, Slot, ClassInfo
+from PySide6.QtCore import QEvent, QObject, QProcess, QProcessEnvironment, QSettings, QTimer, QUrl, Qt, Slot, ClassInfo
 from PySide6.QtDBus import QDBusConnection, QDBusMessage
 from PySide6.QtGui import QFont, QFontDatabase, QGuiApplication, QIcon
 from PySide6.QtQml import QQmlApplicationEngine
@@ -38,9 +38,33 @@ except ModuleNotFoundError:
 OPTIONS = (
     'startPage', 'lastPage', 'processView', 'coreView', 'sensorView', 'hiddenSensors', 'refreshMs', 'aioEnabled', 'pumpSensorId',
     'theme', 'wallpaper', 'wallpaperPicture', 'outfit', 'motion', 'sortKey', 'descending', 'heatmapMetric', 'batteryHours',
+    'pingTarget',
 )
 REST_AFTER_MS = 4000
 CPU_BUDGET = 0.06  # of one core, for the window and its collectors
+
+
+def router():
+    """The default gateway's IPv4 address, or ''."""
+    try:
+        for line in Path('/proc/net/route').read_text().splitlines()[1:]:
+            cells = line.split()
+            if cells[1] == '00000000' and cells[2] != '00000000':
+                return '.'.join(str(byte) for byte in reversed(bytes.fromhex(cells[2])))
+    except (OSError, ValueError, IndexError):
+        pass
+    return ''
+
+
+def ping_reply(line):
+    """(number, milliseconds) for a reply, (number, None) for a lost packet, or None for other output."""
+    number = re.search(r'icmp_seq=(\d+)', line)
+    if not number:
+        return None
+    spent = re.search(r'time=([\d.]+) ms', line)
+    if spent:
+        return int(number[1]), float(spent[1])
+    return (int(number[1]), None) if re.search(r'no answer yet|Unreachable|exceeded|prohibited', line) else None
 
 
 class Dashboard(QObject):
@@ -96,6 +120,12 @@ class Dashboard(QObject):
         self.rest_timer = QTimer(window, singleShot=True, interval=REST_AFTER_MS)
         self.rest_timer.timeout.connect(self.rest)
         window.installEventFilter(self)
+        self.ping = None
+        self.ping_run = self.ping_lost = 0
+        self.ping_timer = QTimer(window, singleShot=True, interval=5000)
+        self.ping_timer.timeout.connect(self.start_ping)
+        window.pingTargetChanged.connect(self.change_ping)
+        self.start_ping()
         self.cpu_used = None
         self.stopped_checks = 0
         self.budget_timer = QTimer(window, interval=5000)
@@ -218,6 +248,7 @@ class Dashboard(QObject):
     def sample(self):
         if not self.window.isVisible() or self.window.property('paused'):
             return
+        self.games()
         args = ['--graphics', '--track']
         resting = self.window.property('resting')
         if not resting and self.window.property('needsDetails'):
@@ -236,6 +267,10 @@ class Dashboard(QObject):
                 self.set('sampleFailed', False)
 
         self.run('live', args, receive, failure=lambda: self.set('sampleFailed', True))
+
+    def games(self):
+        if self.window.property('page') == self.window.property('gamesPage') and not self.window.property('resting'):
+            self.run('games', ['--games'], lambda data: self.set('games', data))
 
     def open(self, token=''):
         if token:
@@ -273,6 +308,59 @@ class Dashboard(QObject):
 
         self.run('fans', ['--fans'], receive, failure=lambda: receive([]))
 
+    def change_ping(self):
+        self.call('clearPings')
+        self.start_ping()
+
+    def stop_ping(self):
+        self.ping_timer.stop()
+        process, self.ping = self.ping, None
+        if process:
+            process.kill()
+            process.waitForFinished(300)
+            process.deleteLater()
+
+    def start_ping(self):
+        """One ping a second, only while the user has picked a target. It keeps going while minimized, for games."""
+        self.stop_ping()
+        target = self.window.property('pingTarget')
+        host = router() if target == 'router' else {'cloudflare': '1.1.1.1', 'google': '8.8.8.8'}.get(target)
+        if host is None or self.window.property('paused'):
+            return
+        self.ping_run += 1
+        self.ping_lost = 0
+        if not host:
+            self.call('acceptPing', f'{self.ping_run}:none', None)
+            self.ping_timer.start()
+            return
+        process = self.ping = QProcess(self.window)
+        environment = QProcessEnvironment.systemEnvironment()
+        environment.insert('LC_ALL', 'C')
+        process.setProcessEnvironment(environment)
+
+        def receive():
+            while self.ping is process and process.canReadLine():
+                reply = ping_reply(bytes(process.readLine()).decode(errors='replace'))
+                if reply:
+                    self.call('acceptPing', f'{self.ping_run}:{reply[0]}', reply[1])
+                    self.ping_lost = self.ping_lost + 1 if reply[1] is None else 0
+            if self.ping_lost >= 10 and not self.ping_timer.isActive():
+                self.ping_timer.start()  # the network may have changed: look the router up again
+
+        def ended(*_):
+            if self.ping is process:
+                self.call('acceptPing', f'{self.ping_run}:end', None)
+                self.ping_timer.start()
+
+        def failed(error):
+            if self.ping is process and error == QProcess.ProcessError.FailedToStart:
+                self.set('pingMissing', True)
+
+        process.readyReadStandardOutput.connect(receive)
+        process.finished.connect(ended)
+        process.errorOccurred.connect(failed)
+        process.start('ping', ['-n', '-O', '-i', '1', host])
+
     def set_interval(self):
         self.live_timer.setInterval(self.window.property('refreshMs'))
 
@@ -280,16 +368,19 @@ class Dashboard(QObject):
         self.sample()
         if self.window.property('page') == self.window.property('aioPage') and not self.window.property('paused'):
             self.fans()
+        self.games()
         if self.window.property('page') == self.window.property('storagePage'):
             self.run('smart', ['--smart'], lambda data: self.set('smart', data))
             self.run('drive-log', ['--drive-log'], lambda data: self.set('driveLog', data))
 
     def pause_changed(self):
         self.call('resetBaseline')
+        self.start_ping()
         self.sample()
         self.sensors()
 
     def close(self):
+        self.stop_ping()
         self.live_timer.stop()
         self.sensor_timer.stop()
         self.budget_timer.stop()

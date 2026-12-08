@@ -6,4 +6,18 @@ share="$bin_dir/@SHREW_DATA_FROM_BIN@"
 if [ "${1:-}" = --panel ]; then
     exec timeout -k 2s 12s "@SHREW_PYTHON@" -S "$share/code/panel.py"
 fi
+# Steam launch option: shrew --game %command%. MangoHud logs the frame rate and Shrew's Games page reads it.
+# Whatever goes wrong here, the game must still start.
+if [ "${1:-}" = --game ]; then
+    shift
+    [ $# -gt 0 ] || { echo "usage: shrew --game COMMAND [ARGUMENTS]" >&2; exit 2; }
+    logs="${XDG_CACHE_HOME:-$HOME/.cache}/shrew/games"
+    if command -v mangohud >/dev/null 2>&1 && mkdir -p "$logs" 2>/dev/null; then
+        # Keep the last few sessions; a long one can reach 100 MB.
+        { ls -t "$logs" | tail -n +7 | while IFS= read -r old; do rm -f -- "$logs/$old"; done; } 2>/dev/null || :
+        export MANGOHUD_CONFIG="read_cfg${MANGOHUD_CONFIG:+,$MANGOHUD_CONFIG},autostart_log=1,log_interval=0,output_folder=$logs"
+        exec mangohud "$@"
+    fi
+    exec "$@"
+fi
 exec "@SHREW_PYTHON@" "$share/shrew.py" "$@"
