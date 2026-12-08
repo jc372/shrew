@@ -31,9 +31,28 @@ Turn them off with **Customize → Moving animations**.
 Overview keeps today's records: busiest CPU, hottest sensor, and fastest download
 and upload. Storage charts each drive's response time and lists stalls, drive
 errors, and times the computer stopped without shutting down. Processes can show
-disk and GPU use per app where the kernel and drivers report it.
+disk, network and GPU use per app where the kernel and drivers report it. Network
+use counts TCP connections of your own apps.
 
-Themes, records and the freeze log are in development builds after 0.1.1.
+A banner tells you when heat is slowing down the CPU or GPU.
+
+## Ping, Wi-Fi and games
+
+The Network page shows Wi-Fi signal and can ping your router, Cloudflare or Google
+once a second. Ping is off until you pick one.
+
+The Games page shows frame rate, 1% lows and stutter. Install
+[MangoHud](https://github.com/flightlessmango/MangoHud), then set a game's Steam
+launch options to:
+
+```
+shrew --game %command%
+```
+
+For other games, put `shrew --game` in front of the command. Without MangoHud the
+game starts normally. Flatpak Steam can't run this command.
+
+Themes and the features in these two sections are in development builds after 0.1.1.
 
 ## Downloads
 

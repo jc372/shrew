@@ -45,6 +45,9 @@ App-menu launch and ARM64 native package installation remain unverified for
   a Shrew process running. Measured 2026-12-08 on the A16: 180 MB open (was 288), 170 MB minimized, none for the tray.
 - When CPU use averages 80% over three samples, scenes turn red and the shrew rages until it drops below 65%.
 - Customize has one "Moving animations" switch, on by default.
+- Ping, Wi-Fi signal, per-app TCP use and the Games page were added 2026-12-08. Ping, Wi-Fi and per-app use were checked
+  live on the A16. Not yet checked: the Games page with a real game (its log format comes from MangoHud 0.8.2's source),
+  and the heat alert on a computer that is really throttling, including Intel `xe`/`i915` and NVIDIA.
 - Tried 2026-12-08, not kept: `setPersistentGraphics(False)` plus `setPersistentSceneGraph(False)` to free graphics
   memory while minimized. No saving the first time, about 9 MB the second, and more memory while open.
 - The tray widget ships with the app. `SHREW_WITH_PLASMA` is on by default, and
