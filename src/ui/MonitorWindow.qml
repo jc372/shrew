@@ -541,6 +541,7 @@ ApplicationWindow {
         pings = late < 0 ? pings.concat({key: key, ms: ms}).slice(-60) : pings.map((ping, index) => index === late ? {key: key, ms: ms} : ping)
     }
     function signalWord(dbm) { return dbm >= -60 ? qsTr("Strong") : dbm >= -70 ? qsTr("Good") : dbm >= -80 ? qsTr("Weak") : qsTr("Very weak") }
+    // Strong and Good are green, Weak is yellow, Very weak is red.
     function signalColor(dbm) { return dbm >= -70 ? heatGreen : dbm >= -80 ? heatYellow : heatRed }
     // Only read while a page shows it.
     readonly property var wifiLinks: snapshot.wifi || []
@@ -892,6 +893,7 @@ ApplicationWindow {
         property color valueColor: monitor.ink
         property real fraction: -1
         property color meterColor: monitor.loadColor(fraction)
+        property color noteColor: monitor.muted
         Layout.preferredWidth: 1
         implicitHeight: 88
         ToolTip.visible: tileHover.hovered && (tileValue.truncated || tileNote.truncated)
@@ -917,7 +919,7 @@ ApplicationWindow {
                 elide: Text.ElideRight
                 textFormat: Text.PlainText
             }
-            Caption { id: tileNote; visible: tile.note.length > 0; text: tile.note; Layout.fillWidth: true; elide: Text.ElideRight; font.pixelSize: 11 }
+            Caption { id: tileNote; visible: tile.note.length > 0; text: tile.note; color: tile.noteColor; Layout.fillWidth: true; elide: Text.ElideRight; font.pixelSize: 11 }
             Meter { visible: tile.fraction >= 0; fraction: tile.fraction; fillColor: tile.meterColor; Layout.fillWidth: true }
             Item { Layout.fillHeight: true }
         }
@@ -993,6 +995,7 @@ ApplicationWindow {
         property real maxValue: 100
         property var format: monitor.percent
         property int chartHeight: 110
+        property color valueColor: monitor.ink
         Layout.preferredWidth: 1
         implicitHeight: chartBody.implicitHeight + 24
 
@@ -1007,7 +1010,7 @@ ApplicationWindow {
                 Layout.fillWidth: true
                 Rectangle { implicitWidth: 9; implicitHeight: 9; radius: Math.min(5, monitor.look.radius); color: chartBox.accent }
                 Caption { text: chartBox.label; color: monitor.ink; font.weight: Font.DemiBold; Layout.fillWidth: true; elide: Text.ElideRight }
-                Figure { text: chartBox.value; size: 15 }
+                Figure { text: chartBox.value; size: 15; color: chartBox.valueColor }
             }
             Trend {
                 Layout.fillWidth: true
@@ -1034,6 +1037,8 @@ ApplicationWindow {
         property string label
         property string value
         property string subtitle
+        property string status          // after the subtitle, in its own color
+        property color statusColor: monitor.muted
         property var series: []
         property var secondarySeries: []
         property color secondaryAccent: monitor.violet
@@ -1082,7 +1087,12 @@ ApplicationWindow {
                 Figure { text: metric.value; size: 29; elide: Text.ElideRight; Layout.maximumWidth: metric.width - 30 }
                 Caption { text: metric.valueLabel; Layout.fillWidth: true; elide: Text.ElideRight }
             }
-            Caption { text: metric.subtitle; Layout.fillWidth: true; elide: Text.ElideRight }
+            RowLayout {
+                Layout.fillWidth: true
+                spacing: 8
+                Caption { text: metric.subtitle; Layout.fillWidth: metric.status === ""; elide: Text.ElideRight }
+                Caption { visible: metric.status !== ""; text: metric.status; color: metric.statusColor; Layout.fillWidth: true; elide: Text.ElideRight }
+            }
             Meter { visible: metric.fraction >= 0; fraction: metric.fraction; fillColor: metric.accent; Layout.fillWidth: true; Layout.topMargin: 3 }
             Trend {
                 Layout.fillWidth: true
@@ -1735,7 +1745,8 @@ ApplicationWindow {
                             value: monitor.rate(monitor.total(monitor.networkRows, "down"))
                             valueLabel: qsTr("receive")
                             subtitle: qsTr("%1 send").arg(monitor.rate(monitor.total(monitor.networkRows, "up")))
-                                + (monitor.wifi ? qsTr(" · Wi-Fi %1, %2 dBm").arg(monitor.signalWord(monitor.wifi.signal).toLowerCase()).arg(monitor.wifi.signal) : "")
+                            status: monitor.wifi ? qsTr("Wi-Fi %1, %2 dBm").arg(monitor.signalWord(monitor.wifi.signal).toLowerCase()).arg(monitor.wifi.signal) : ""
+                            statusColor: monitor.wifi ? monitor.signalColor(monitor.wifi.signal) : monitor.muted
                             series: monitor.trends.receive || []
                             secondarySeries: monitor.trends.send || []
                             secondaryAccent: monitor.blue
@@ -1782,6 +1793,8 @@ ApplicationWindow {
                             note: qsTr("%1 dBm").arg(wifiTiles.link.signal)
                             fraction: Math.max(0, Math.min(1, (wifiTiles.link.signal + 90) / 50))   // -90 unusable, -40 as good as it gets
                             meterColor: monitor.signalColor(wifiTiles.link.signal)
+                            valueColor: meterColor
+                            noteColor: meterColor
                         }
                         StatTile {
                             label: qsTr("Network")
@@ -3087,6 +3100,7 @@ ApplicationWindow {
                             readonly property var link: modelData
                             label: qsTr("Wi-Fi signal") + (monitor.wifiLinks.length > 1 ? " · " + modelData.name : "")
                             value: monitor.signalWord(link.signal) + "  " + link.signal + " dBm"
+                            valueColor: monitor.signalColor(link.signal)
                             format: value => (value - 100).toFixed(0) + " dBm"
                             series: index ? [] : monitor.trends.wifi || []
                             maxValue: 80
