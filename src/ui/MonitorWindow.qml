@@ -3001,6 +3001,61 @@ ApplicationWindow {
                     width: parent.width
                     spacing: 10
 
+                    Heading { text: qsTr("Network interfaces") }
+                    TemperatureGrid { readings: monitor.networkTemperatures }
+                    Caption { visible: !monitor.networkRows.length; text: qsTr("No network interfaces reported") }
+                    GridLayout {
+                        Layout.fillWidth: true
+                        columns: monitor.room >= 820 ? 2 : 1
+                        uniformCellWidths: true
+                        columnSpacing: 10
+                        rowSpacing: 10
+                        Repeater {
+                            // Busiest first, then by name.
+                            model: monitor.networkRows.slice().sort((a, b) =>
+                                (b.received + b.sent) - (a.received + a.sent) || a.name.localeCompare(b.name))
+                            ChartBox {
+                                required property var modelData
+                                readonly property var info: (monitor.snapshot.networkInfo || {})[modelData.name] || {}
+                                readonly property var history: monitor.netTrends[modelData.name] || {}
+                                label: [modelData.name, info.state || "", info.speed > 0 ? info.speed + " Mbit/s" : ""].filter(Boolean).join(" · ")
+                                value: qsTr("↓ %1  ↑ %2").arg(monitor.rate(modelData.down)).arg(monitor.rate(modelData.up))
+                                format: monitor.rate
+                                series: history.down || []
+                                secondarySeries: history.up || []
+                                secondaryAccent: monitor.blue
+                                maxValue: Math.max(1, ...series, ...secondarySeries)
+                                accent: monitor.mint
+                                chartHeight: 80
+                                note: qsTr("Totals: %1 received, %2 sent").arg(monitor.amount(modelData.received)).arg(monitor.amount(modelData.sent))
+                            }
+                        }
+                    }
+                    RowLayout {
+                        spacing: 8
+                        Rectangle { implicitWidth: 10; implicitHeight: 10; color: monitor.mint }
+                        Caption { text: qsTr("Receive") }
+                        Rectangle { implicitWidth: 10; implicitHeight: 10; color: monitor.blue }
+                        Caption { text: qsTr("Send") }
+                    }
+                    Repeater {
+                        model: monitor.wifiLinks
+                        ChartBox {
+                            required property var modelData
+                            required property int index
+                            readonly property var link: modelData.link
+                            label: qsTr("Wi-Fi signal") + (monitor.wifiLinks.length > 1 ? " · " + modelData.name : "")
+                            value: monitor.signalWord(link.signal) + "  " + link.signal + " dBm"
+                            format: value => (value - 100).toFixed(0) + " dBm"
+                            series: index ? [] : monitor.trends.wifi || []
+                            maxValue: 80
+                            accent: monitor.violet
+                            chartHeight: 80
+                            note: [link.band ? qsTr("%1 GHz band").arg(link.band) : "", link.width ? qsTr("%1 MHz wide").arg(link.width) : "",
+                                link.receive ? qsTr("↓ %1 Mbit/s").arg(link.receive.toFixed(0)) : "", link.send ? qsTr("↑ %1 Mbit/s").arg(link.send.toFixed(0)) : ""]
+                                .filter(Boolean).join(" · ")
+                        }
+                    }
                     SectionTitle { text: qsTr("Apps using the network") }
                     Panel {
                         implicitHeight: appList.implicitHeight + 24
@@ -3036,7 +3091,6 @@ ApplicationWindow {
                             }
                         }
                     }
-                    SectionTitle { text: qsTr("Connection quality") }
                     Panel {
                         implicitHeight: pingBody.implicitHeight + 28
                         ColumnLayout {
@@ -3103,61 +3157,6 @@ ApplicationWindow {
                         chartHeight: 80
                         note: monitor.pings.length ? qsTr("Jitter %1 · %2 of %3 lost").arg(monitor.milliseconds(monitor.pingJitter))
                             .arg(monitor.pings.length - monitor.pingTimes.length).arg(monitor.pings.length) : qsTr("Waiting for a reply…")
-                    }
-                    Repeater {
-                        model: monitor.wifiLinks
-                        ChartBox {
-                            required property var modelData
-                            required property int index
-                            readonly property var link: modelData.link
-                            label: qsTr("Wi-Fi signal") + (monitor.wifiLinks.length > 1 ? " · " + modelData.name : "")
-                            value: monitor.signalWord(link.signal) + "  " + link.signal + " dBm"
-                            format: value => (value - 100).toFixed(0) + " dBm"
-                            series: index ? [] : monitor.trends.wifi || []
-                            maxValue: 80
-                            accent: monitor.violet
-                            chartHeight: 80
-                            note: [link.band ? qsTr("%1 GHz band").arg(link.band) : "", link.width ? qsTr("%1 MHz wide").arg(link.width) : "",
-                                link.receive ? qsTr("↓ %1 Mbit/s").arg(link.receive.toFixed(0)) : "", link.send ? qsTr("↑ %1 Mbit/s").arg(link.send.toFixed(0)) : ""]
-                                .filter(Boolean).join(" · ")
-                        }
-                    }
-                    Heading { text: qsTr("Network interfaces") }
-                    TemperatureGrid { readings: monitor.networkTemperatures }
-                    Caption { visible: !monitor.networkRows.length; text: qsTr("No network interfaces reported") }
-                    GridLayout {
-                        Layout.fillWidth: true
-                        columns: monitor.room >= 820 ? 2 : 1
-                        uniformCellWidths: true
-                        columnSpacing: 10
-                        rowSpacing: 10
-                        Repeater {
-                            // Busiest first, then by name.
-                            model: monitor.networkRows.slice().sort((a, b) =>
-                                (b.received + b.sent) - (a.received + a.sent) || a.name.localeCompare(b.name))
-                            ChartBox {
-                                required property var modelData
-                                readonly property var info: (monitor.snapshot.networkInfo || {})[modelData.name] || {}
-                                readonly property var history: monitor.netTrends[modelData.name] || {}
-                                label: [modelData.name, info.state || "", info.speed > 0 ? info.speed + " Mbit/s" : ""].filter(Boolean).join(" · ")
-                                value: qsTr("↓ %1  ↑ %2").arg(monitor.rate(modelData.down)).arg(monitor.rate(modelData.up))
-                                format: monitor.rate
-                                series: history.down || []
-                                secondarySeries: history.up || []
-                                secondaryAccent: monitor.blue
-                                maxValue: Math.max(1, ...series, ...secondarySeries)
-                                accent: monitor.mint
-                                chartHeight: 80
-                                note: qsTr("Totals: %1 received, %2 sent").arg(monitor.amount(modelData.received)).arg(monitor.amount(modelData.sent))
-                            }
-                        }
-                    }
-                    RowLayout {
-                        spacing: 8
-                        Rectangle { implicitWidth: 10; implicitHeight: 10; color: monitor.mint }
-                        Caption { text: qsTr("Receive") }
-                        Rectangle { implicitWidth: 10; implicitHeight: 10; color: monitor.blue }
-                        Caption { text: qsTr("Send") }
                     }
                 }
             }
