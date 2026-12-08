@@ -128,9 +128,9 @@ ApplicationWindow {
     }
 
     // Pages, in tab order. The keys are what the "Open on" option stores.
-    readonly property var pageKeys: ["overview", "processes", "cpu", "gpu", "power", "storage", "diskmap", "network", "sensors", "system", "aio", "games", "customize"]
+    readonly property var pageKeys: ["overview", "processes", "cpu", "gpu", "power", "storage", "diskmap", "network", "sensors", "system", "aio", "customize"]
     readonly property var pageTitles: [qsTr("Overview"), qsTr("Processes"), qsTr("CPU & Memory"), qsTr("GPU"), qsTr("Power"),
-        qsTr("Storage"), qsTr("Disk Map"), qsTr("Network"), qsTr("Sensors"), qsTr("System"), qsTr("AIO"), qsTr("Games"), qsTr("Customize")]
+        qsTr("Storage"), qsTr("Disk Map"), qsTr("Network"), qsTr("Sensors"), qsTr("System"), qsTr("AIO"), qsTr("Customize")]
     readonly property int overviewPage: 0
     readonly property int processesPage: 1
     readonly property int cpuPage: 2
@@ -142,8 +142,7 @@ ApplicationWindow {
     readonly property int sensorsPage: 8
     readonly property int systemPage: 9
     readonly property int aioPage: 10
-    readonly property int gamesPage: 11
-    readonly property int customizePage: 12
+    readonly property int customizePage: 11
     // Pages whose sample needs --details (mounts, disk models, interface state).
     readonly property bool needsDetails: page === storagePage || page === networkPage
     readonly property var tabs: pageKeys.map((key, index) => ({key: key, title: pageTitles[index], page: index}))
@@ -503,10 +502,6 @@ ApplicationWindow {
 
     function resetBaseline() { previous = null }
 
-    // Frame rates from MangoHud, read by games.py while the Games page is open.
-    property var games: ({})
-    readonly property var game: games.game || null
-    function frameRate(value) { return value === null || value === undefined ? "—" : value.toFixed(0) + " FPS" }
     function milliseconds(value) { return value === null || value === undefined ? "—" : value.toFixed(value < 10 ? 1 : 0) + " ms" }
 
     // Your apps with open connections, busiest first. Processes of the same app are added together.
@@ -546,8 +541,17 @@ ApplicationWindow {
         pings = late < 0 ? pings.concat({key: key, ms: ms}).slice(-60) : pings.map((ping, index) => index === late ? {key: key, ms: ms} : ping)
     }
     function signalWord(dbm) { return dbm >= -60 ? qsTr("Strong") : dbm >= -70 ? qsTr("Good") : dbm >= -80 ? qsTr("Weak") : qsTr("Very weak") }
-    readonly property var wifiLinks: Object.keys(snapshot.networkInfo || {})
-        .map(name => ({name: name, link: snapshot.networkInfo[name].wifi})).filter(row => row.link)
+    function signalColor(dbm) { return dbm >= -70 ? heatGreen : dbm >= -80 ? heatYellow : heatRed }
+    // Only read while a page shows it.
+    readonly property var wifiLinks: snapshot.wifi || []
+    readonly property var wifi: wifiLinks[0] || null
+    function linkSpeed(link) {
+        return [link.receive ? qsTr("↓ %1").arg(link.receive.toFixed(0)) : "", link.send ? qsTr("↑ %1").arg(link.send.toFixed(0)) : ""]
+            .filter(Boolean).join("  ")
+    }
+    function wifiChannel(link) {
+        return [link.channel ? qsTr("channel %1").arg(link.channel) : "", link.width ? qsTr("%1 MHz wide").arg(link.width) : ""].filter(Boolean).join(" · ")
+    }
 
     // Parts being slowed down by heat, held for ten seconds so a brief dip is readable.
     property var slowed: []
@@ -711,7 +715,7 @@ ApplicationWindow {
             receive: total(networkRows, "down"), send: total(networkRows, "up"),
             diskRead: total(physicalDisks, "down"), diskWrite: total(physicalDisks, "up"),
             temperature: temperatures.length ? Math.max(0, temperatures[0].value) : null,
-            wifi: wifiLinks.length ? wifiLinks[0].link.signal + 100 : null,
+            wifi: wifi ? wifi.signal + 100 : null,
             batteryWatts: live.watts === undefined ? null : live.watts,
             batteryPercent: live.percentage === undefined ? null : live.percentage}
         const points = {}
@@ -887,6 +891,7 @@ ApplicationWindow {
         property string note
         property color valueColor: monitor.ink
         property real fraction: -1
+        property color meterColor: monitor.loadColor(fraction)
         Layout.preferredWidth: 1
         implicitHeight: 88
         ToolTip.visible: tileHover.hovered && (tileValue.truncated || tileNote.truncated)
@@ -913,7 +918,7 @@ ApplicationWindow {
                 textFormat: Text.PlainText
             }
             Caption { id: tileNote; visible: tile.note.length > 0; text: tile.note; Layout.fillWidth: true; elide: Text.ElideRight; font.pixelSize: 11 }
-            Meter { visible: tile.fraction >= 0; fraction: tile.fraction; fillColor: monitor.loadColor(tile.fraction); Layout.fillWidth: true }
+            Meter { visible: tile.fraction >= 0; fraction: tile.fraction; fillColor: tile.meterColor; Layout.fillWidth: true }
             Item { Layout.fillHeight: true }
         }
     }
@@ -1730,6 +1735,7 @@ ApplicationWindow {
                             value: monitor.rate(monitor.total(monitor.networkRows, "down"))
                             valueLabel: qsTr("receive")
                             subtitle: qsTr("%1 send").arg(monitor.rate(monitor.total(monitor.networkRows, "up")))
+                                + (monitor.wifi ? qsTr(" · Wi-Fi %1, %2 dBm").arg(monitor.signalWord(monitor.wifi.signal).toLowerCase()).arg(monitor.wifi.signal) : "")
                             series: monitor.trends.receive || []
                             secondarySeries: monitor.trends.send || []
                             secondaryAccent: monitor.blue
@@ -1759,6 +1765,42 @@ ApplicationWindow {
                         }
                     }
 
+                    // Headings stay outside the grids: one spanning every column makes the tiles uneven.
+                    Heading { visible: Boolean(monitor.wifi); text: qsTr("Wi-Fi"); Layout.topMargin: 6 }
+                    GridLayout {
+                        visible: Boolean(monitor.wifi)
+                        Layout.fillWidth: true
+                        columns: monitor.tileColumns === 3 ? 2 : monitor.tileColumns
+                        uniformCellWidths: true
+                        columnSpacing: 12
+                        rowSpacing: 12
+                        readonly property var link: monitor.wifi || {}
+                        id: wifiTiles
+                        StatTile {
+                            label: qsTr("Signal")
+                            value: monitor.signalWord(wifiTiles.link.signal)
+                            note: qsTr("%1 dBm").arg(wifiTiles.link.signal)
+                            fraction: Math.max(0, Math.min(1, (wifiTiles.link.signal + 90) / 50))   // -90 unusable, -40 as good as it gets
+                            meterColor: monitor.signalColor(wifiTiles.link.signal)
+                        }
+                        StatTile {
+                            label: qsTr("Network")
+                            value: wifiTiles.link.ssid || qsTr("Hidden")
+                            note: wifiTiles.link.address || qsTr("No IPv4 address")
+                        }
+                        StatTile {
+                            label: qsTr("Band")
+                            value: wifiTiles.link.band ? qsTr("%1 GHz").arg(wifiTiles.link.band) : ""
+                            note: monitor.wifiChannel(wifiTiles.link)
+                        }
+                        StatTile {
+                            label: qsTr("Link speed")
+                            value: monitor.linkSpeed(wifiTiles.link)
+                            note: qsTr("Mbit/s at most")
+                        }
+                    }
+
+                    Heading { visible: Boolean(monitor.history.today); text: qsTr("Today's records"); Layout.topMargin: 6 }
                     GridLayout {
                         visible: Boolean(monitor.history.today)
                         Layout.fillWidth: true
@@ -1766,7 +1808,6 @@ ApplicationWindow {
                         uniformCellWidths: true
                         columnSpacing: 12
                         rowSpacing: 12
-                        Heading { text: qsTr("Today's records"); Layout.columnSpan: monitor.tileColumns; Layout.topMargin: 6 }
                         Repeater {
                             model: monitor.records
                             StatTile {
@@ -3043,7 +3084,7 @@ ApplicationWindow {
                         ChartBox {
                             required property var modelData
                             required property int index
-                            readonly property var link: modelData.link
+                            readonly property var link: modelData
                             label: qsTr("Wi-Fi signal") + (monitor.wifiLinks.length > 1 ? " · " + modelData.name : "")
                             value: monitor.signalWord(link.signal) + "  " + link.signal + " dBm"
                             format: value => (value - 100).toFixed(0) + " dBm"
@@ -3051,9 +3092,8 @@ ApplicationWindow {
                             maxValue: 80
                             accent: monitor.violet
                             chartHeight: 80
-                            note: [link.band ? qsTr("%1 GHz band").arg(link.band) : "", link.width ? qsTr("%1 MHz wide").arg(link.width) : "",
-                                link.receive ? qsTr("↓ %1 Mbit/s").arg(link.receive.toFixed(0)) : "", link.send ? qsTr("↑ %1 Mbit/s").arg(link.send.toFixed(0)) : ""]
-                                .filter(Boolean).join(" · ")
+                            note: [link.ssid, link.address, link.band ? qsTr("%1 GHz").arg(link.band) : "", monitor.wifiChannel(link),
+                                monitor.linkSpeed(link) ? qsTr("%1 Mbit/s").arg(monitor.linkSpeed(link)) : ""].filter(Boolean).join(" · ")
                         }
                     }
                     SectionTitle { text: qsTr("Apps using the network") }
@@ -3473,98 +3513,6 @@ ApplicationWindow {
                     Caption {
                         visible: !monitor.pumpChoices.length
                         text: qsTr("No RPM sensors reported.")
-                    }
-                }
-            }
-            }
-
-            // ── Games ────────────────────────────────────────────────────────────────
-            LazyPage {
-                page: monitor.gamesPage
-            PageScroll {
-                ColumnLayout {
-                    width: parent.width
-                    spacing: 12
-
-                    Heading { literal: Boolean(monitor.game); text: monitor.game ? monitor.game.name : qsTr("Games"); Layout.fillWidth: true; elide: Text.ElideRight }
-                    Caption {
-                        visible: Boolean(monitor.game)
-                        text: !monitor.game ? "" : monitor.game.active ? qsTr("Playing now · numbers cover the last minute")
-                            : qsTr("Last played %1 · numbers cover the final minute").arg(monitor.when(monitor.game.time))
-                    }
-                    GridLayout {
-                        visible: Boolean(monitor.game)
-                        Layout.fillWidth: true
-                        columns: monitor.tileColumns
-                        uniformCellWidths: true
-                        columnSpacing: 12
-                        rowSpacing: 12
-                        Repeater {
-                            model: monitor.game ? [
-                                {label: monitor.game.active ? qsTr("Right now") : qsTr("At the end"), value: monitor.frameRate(monitor.game.fps), note: ""},
-                                {label: qsTr("Average"), value: monitor.frameRate(monitor.game.average), note: ""},
-                                {label: qsTr("1% low"), value: monitor.frameRate(monitor.game.low), note: qsTr("the slowest moments")},
-                                {label: qsTr("Worst stutter"), value: monitor.milliseconds(monitor.game.worst), note: qsTr("longest single frame")}
-                            ] : []
-                            StatTile {
-                                required property var modelData
-                                label: modelData.label
-                                value: modelData.value
-                                note: modelData.note
-                            }
-                        }
-                    }
-                    ChartBox {
-                        visible: Boolean(monitor.game)
-                        label: qsTr("Frames per second")
-                        value: monitor.game ? monitor.frameRate(monitor.game.fps) : ""
-                        format: monitor.frameRate
-                        series: monitor.game ? monitor.game.rates : []
-                        maxValue: Math.max(60, ...series)
-                        note: qsTr("Higher and flatter is smoother")
-                    }
-                    ChartBox {
-                        visible: Boolean(monitor.game)
-                        label: qsTr("Stutter")
-                        value: monitor.game ? monitor.milliseconds(monitor.game.stutters[monitor.game.stutters.length - 1]) : ""
-                        format: monitor.milliseconds
-                        series: monitor.game ? monitor.game.stutters : []
-                        maxValue: Math.max(34, ...series)
-                        accent: monitor.amber
-                        note: qsTr("Longest frame in each second. Spikes are hitches you can feel.")
-                    }
-                    Panel {
-                        implicitHeight: gameSetup.implicitHeight + 28
-                        ColumnLayout {
-                            id: gameSetup
-                            anchors.left: parent.left
-                            anchors.right: parent.right
-                            anchors.top: parent.top
-                            anchors.margins: 14
-                            spacing: 8
-                            Heading { text: qsTr("Track a game"); size: 16 }
-                            Caption {
-                                Layout.fillWidth: true
-                                wrapMode: Text.Wrap
-                                text: monitor.games.installed === false
-                                    ? qsTr("First install MangoHud from your app store or package manager. Then, in Steam, right-click a game, open Properties and paste this into Launch Options:")
-                                    : qsTr("In Steam, right-click a game, open Properties and paste this into Launch Options:")
-                            }
-                            RowLayout {
-                                Label { text: "shrew --game %command%"; color: monitor.ink; font.family: "monospace"; textFormat: Text.PlainText }
-                                ActionButton {
-                                    id: copyGame
-                                    text: copyGameTimer.running ? qsTr("Copied") : qsTr("Copy")
-                                    onClicked: { monitor.copyText("shrew --game %command%"); copyGameTimer.restart() }
-                                    Timer { id: copyGameTimer; interval: 2000 }
-                                }
-                            }
-                            Caption {
-                                Layout.fillWidth: true
-                                wrapMode: Text.Wrap
-                                text: qsTr("For other games, put shrew --game in front of the command. MangoHud's overlay shows in the game too. The Flatpak version of Steam can't run this command.")
-                            }
-                        }
                     }
                 }
             }

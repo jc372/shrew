@@ -36,22 +36,11 @@ use counts TCP connections of your own apps.
 
 A banner tells you when heat is slowing down the CPU or GPU.
 
-## Ping, Wi-Fi and games
+## Ping and Wi-Fi
 
-The Network page shows Wi-Fi signal and can ping your router, Cloudflare or Google
+Overview and Network show Wi-Fi signal, channel and link speed. Network can ping your router, Cloudflare or Google
 10, 30 or 60 times, once a second. It never pings until you ask. The same page lists the
 apps using your connection.
-
-The Games page shows frame rate, 1% lows and stutter. Install
-[MangoHud](https://github.com/flightlessmango/MangoHud), then set a game's Steam
-launch options to:
-
-```
-shrew --game %command%
-```
-
-For other games, put `shrew --game` in front of the command. Without MangoHud the
-game starts normally. Flatpak Steam can't run this command.
 
 Themes and the features in these two sections are in development builds after 0.1.1.
 

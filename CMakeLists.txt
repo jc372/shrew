@@ -38,8 +38,7 @@ if(BUILD_TESTING)
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/smoke.py")
     add_test(NAME themes COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/themes.py")
     add_test(NAME history COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/history.py")
-    add_test(NAME collectors COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/collectors.py"
-        "${CMAKE_CURRENT_BINARY_DIR}/shrew")
+    add_test(NAME collectors COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/collectors.py")
     set_tests_properties(dashboard-smoke themes PROPERTIES TIMEOUT 30
         ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software;QT_FORCE_STDERR_LOGGING=1")
     find_program(DESKTOP_FILE_VALIDATE desktop-file-validate)

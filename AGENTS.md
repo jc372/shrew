@@ -41,8 +41,7 @@ context and read [project state](docs/STATE.md) before changing it.
 - `data/` — launcher, icon, and AppStream metadata.
 - `src/code/history.py` — records, drive stalls and the freeze log.
 - `src/code/panel.py` — one tray reading.
-- `src/code/games.py` — frame rates from MangoHud logs. `shrew --game` in `data/shrew.in` starts them; it must always start the game.
-- `tests/collectors.py` — parsers and the game launcher, with made-up input.
+- `tests/collectors.py` — parsers, with made-up input.
 - `tests/smoke.py` — offscreen dashboard smoke test.
 - `tests/themes.py` — contrast, fonts and QML warnings for every theme and page.
 

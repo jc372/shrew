@@ -660,19 +660,46 @@ def slowdowns(gpus):
 
 
 def wifi_link(text):
-    """Signal, band and link speeds from `iw dev NAME link`."""
+    """Network name, signal, channel and link speeds from `iw dev NAME link`."""
     def find(pattern):
-        match = re.search(pattern, text)
+        match = re.search(r"^\s*" + pattern, text, re.M)
         return float(match[1]) if match else None
     signal = find(r"signal: (-?\d+)")
     if signal is None:
         return None
     clock = find(r"freq: ([\d.]+)")
-    return {"signal": signal, "band": None if clock is None else "2.4" if clock < 3000 else "5" if clock < 5925 else "6",
+    band = channel = None
+    if clock is not None:
+        band, base = ("2.4", 2407) if clock < 3000 else ("5", 5000) if clock < 5925 else ("6", 5950)
+        channel = 14 if clock == 2484 else round((clock - base) / 5)
+    ssid = re.search(r"^\s*SSID: (.*)$", text, re.M)
+    # iw writes anything but plain ASCII as \xNN bytes.
+    name = re.sub(rb"\\x([0-9a-f]{2})", lambda match: bytes.fromhex(match[1].decode()), ssid[1].encode()) if ssid else b""
+    return {"ssid": name.decode(errors="replace"), "signal": signal, "band": band, "channel": channel,
             "width": find(r"tx bitrate:.* (\d+)MHz"), "receive": find(r"rx bitrate: ([\d.]+)"), "send": find(r"tx bitrate: ([\d.]+)")}
 
 
-def sample(details, quick, graphics, process_graphics=False, apps=False):
+def ipv4(name):
+    import socket  # only needed here, and slow to load
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as probe:
+        try:
+            SIOCGIFADDR = 0x8915
+            return socket.inet_ntoa(fcntl.ioctl(probe, SIOCGIFADDR, struct.pack("256s", name.encode()[:15]))[20:24])
+        except OSError:
+            return ""
+
+
+def wifi_links():
+    links = []
+    for device in sorted(SYS.glob("class/net/*/phy80211")):
+        name = device.parent.name
+        link = wifi_link(command_line("iw", "dev", name, "link"))
+        if link:
+            links.append({"name": name, "address": ipv4(name), **link})
+    return links
+
+
+def sample(details, quick, graphics, process_graphics=False, apps=False, wifi=False):
     cpu = {}
     for line in read(PROC / "stat").splitlines():
         key, *values = line.split()
@@ -718,7 +745,6 @@ def sample(details, quick, graphics, process_graphics=False, apps=False):
             device = SYS / "class/net" / name
             network_info[name] = {
                 "state": read(device / "operstate"), "speed": numeric(device / "speed"),
-                "wifi": wifi_link(command_line("iw", "dev", name, "link")) if (device / "phy80211").exists() else None,
             }
     load = read(PROC / "loadavg").split()
     pressure = {}
@@ -745,7 +771,7 @@ def sample(details, quick, graphics, process_graphics=False, apps=False):
         "pressure": pressure, "processes": [] if quick else processes(process_graphics),
         "mounts": storage() if details else [], "temperatures": temperatures, "temperatureAlerts": temperature_alerts,
         "gpus": gpus, "power": power, "slowdown": slowdowns(gpus),
-        "networkApps": network_apps() if apps else None,
+        "networkApps": network_apps() if apps else None, "wifi": wifi_links() if wifi else None,
     }
 
 
@@ -1008,15 +1034,12 @@ if __name__ == "__main__":
         result = system_info()
     elif "--fans" in sys.argv:
         result = fan_speeds()
-    elif "--games" in sys.argv:
-        from games import latest
-        result = latest()
     elif "--drive-log" in sys.argv:
         from history import drive_log
         result = drive_log()
     else:
         result = sample("--details" in sys.argv, "--quick" in sys.argv, "--graphics" in sys.argv, "--process-gpu" in sys.argv,
-                        "--apps" in sys.argv)
+                        "--apps" in sys.argv, "--wifi" in sys.argv)
         if "--track" in sys.argv:
             from history import observe
             result["history"] = observe(result)

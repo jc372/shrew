@@ -8,7 +8,7 @@ url='https://github.com/jc372/shrew'
 license=('MIT' 'OFL-1.1')
 depends=('python>=3.11' 'pyside6>=6.11' 'qt6-declarative' 'qt6-svg' 'coreutils')
 optdepends=('qt6-wayland: Wayland support' 'upower: battery readings' 'udisks2: drive health'
-            'iproute2: network use per app' 'iputils: ping' 'iw: Wi-Fi signal' 'mangohud: frame rates on the Games page')
+            'iproute2: network use per app' 'iputils: ping' 'iw: Wi-Fi signal')
 makedepends=('cmake')
 
 build() {

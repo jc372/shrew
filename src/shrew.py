@@ -245,13 +245,14 @@ class Dashboard(QObject):
     def sample(self):
         if not self.window.isVisible() or self.window.property('paused'):
             return
-        self.games()
         args = ['--graphics', '--track']
         resting = self.window.property('resting')
         if not resting and self.window.property('needsDetails'):
             args.append('--details')
         if not resting and self.window.property('page') == self.window.property('networkPage'):
             args.append('--apps')
+        if not resting and self.window.property('page') in (self.window.property('overviewPage'), self.window.property('networkPage')):
+            args.append('--wifi')
         # Listing every process is the most expensive reading, so only the page that shows them asks.
         if not resting and self.window.property('page') == self.window.property('processesPage'):
             args.append('--process-gpu')
@@ -266,10 +267,6 @@ class Dashboard(QObject):
                 self.set('sampleFailed', False)
 
         self.run('live', args, receive, failure=lambda: self.set('sampleFailed', True))
-
-    def games(self):
-        if self.window.property('page') == self.window.property('gamesPage') and not self.window.property('resting'):
-            self.run('games', ['--games'], lambda data: self.set('games', data))
 
     def open(self, token=''):
         if token:
@@ -372,7 +369,6 @@ class Dashboard(QObject):
         self.sample()
         if self.window.property('page') == self.window.property('aioPage') and not self.window.property('paused'):
             self.fans()
-        self.games()
         if self.window.property('page') == self.window.property('storagePage'):
             self.run('smart', ['--smart'], lambda data: self.set('smart', data))
             self.run('drive-log', ['--drive-log'], lambda data: self.set('driveLog', data))
