@@ -18,7 +18,8 @@ context and read [project state](docs/STATE.md) before changing it.
   readings. Keep collectors bounded and run them without elevated privileges.
 - Widgets retains its own dashboard and collectors. Changes here do not
   modify its copies automatically.
-- Shrew is an app. This line of work carries no Plasma widget.
+- One install provides the app and its Plasma tray widget (`plasma/`). The widget only reads from and opens
+  the app. The retired widget is the separate one in `jc372/widgets`.
 - Scenes move only through `sceneClock` (24 fps, stopped when hidden, paused, or on battery in Auto).
   Check digits stay distinct before adding a display font: Pixelify Sans made 5 look like 8.
 - AppStream, the desktop entry, the installed icon, and the Qt application

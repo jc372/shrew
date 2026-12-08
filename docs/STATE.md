@@ -39,10 +39,21 @@ App-menu launch and ARM64 native package installation remain unverified for
   software rendering. Motion costs about 7-8% of one core, against 3-4% held still.
   Installed for the user on the ARM64 Zenbook and opened from its desktop entry under Plasma Wayland.
   Not yet tried on other machines.
-- The bundled Plasma widget was reverted on `release/0.1.1` (`fb458dc`). The Widgets repo dropped its Shrew widget too.
-- The first public release has a portable archive and native Arch, Fedora,
-  and Debian packages. The packages use the distro's Python, PySide6,
-  and Qt Quick. The portable archive uses the installed dependencies.
+- The tray widget ships with the app. `SHREW_WITH_PLASMA` is on by default, and
+  `EnabledByDefault` lets Plasma's tray add Shrew itself the first time it sees it. (It was
+  reverted on `release/0.1.1` and restored the same day, 2026-12-08.) The Widgets repo
+  dropped its own Shrew widget.
+- The public v0.1.1 release has a portable archive and native Arch, Fedora,
+  and Debian packages.
+- On ARM64, the offscreen
+  widget started Shrew and returned live CPU and memory readings. App and
+  widget activation reused the same process.
+- GPU memory for Intel `xe` adapters comes from the driver's
+  memory-region query on the render node, since `xe` has no VRAM files in
+  sysfs. On the CachyOS desktop (two Arc B580s), both cards report used and
+  total VRAM without elevated access, and the widget tooltip shows it. That
+  desktop now runs the bundled widget from a CMake user-prefix install with
+  `SHREW_WITH_PLASMA=ON`, in place of the Widgets Shrew plasmoid.
 
 ## Known problems
 
@@ -51,6 +62,5 @@ App-menu launch and ARM64 native package installation remain unverified for
 
 ## Next
 
-- For the GitHub release, make the repository public, tag the release
-  commit as `v0.1.1`, attach the archive, native packages, and `SHA256SUMS`, and verify the
-  tagged AppStream screenshot URL.
+- Test the 0.1.2 native installs on their target distributions, including
+  adding the widget to an interactive Plasma panel.
