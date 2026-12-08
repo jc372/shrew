@@ -187,7 +187,7 @@ class Dashboard(QObject):
         process = QProcess(self.window)
         self.jobs[key] = process
         script = 'diskmap.py' if disk else 'sample.py'
-        command = [sys.executable, str(BACKEND / 'code' / script)]
+        command = [sys.executable, '-S', str(BACKEND / 'code' / script)]
 
         def done(exit_code, _status):
             result = bytes(process.readAllStandardOutput())
@@ -219,12 +219,14 @@ class Dashboard(QObject):
         if not self.window.isVisible() or self.window.property('paused'):
             return
         args = ['--graphics', '--track']
-        if self.window.property('resting'):
-            args.append('--quick')
-        elif self.window.property('needsDetails'):
+        resting = self.window.property('resting')
+        if not resting and self.window.property('needsDetails'):
             args.append('--details')
-        elif self.window.property('page') == self.window.property('processesPage'):
+        # Listing every process is the most expensive reading, so only the page that shows them asks.
+        if not resting and self.window.property('page') == self.window.property('processesPage'):
             args.append('--process-gpu')
+        else:
+            args.append('--quick')
 
         def receive(data):
             if self.window.isVisible() and not self.window.property('paused'):

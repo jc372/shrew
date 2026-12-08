@@ -24,8 +24,16 @@ TIMED_OUT = set()
 
 
 def read(path):
+    # Plain descriptors: a sample reads thousands of tiny files, and text streams cost three times as much.
     try:
-        return path.read_text(errors="replace").strip()
+        descriptor = os.open(path, os.O_RDONLY | os.O_CLOEXEC)
+        try:
+            chunks = []
+            while chunk := os.read(descriptor, 65536):
+                chunks.append(chunk)
+        finally:
+            os.close(descriptor)
+        return b"".join(chunks).decode(errors="replace").replace("\r\n", "\n").strip()
     except OSError as error:
         if error.errno == errno.ETIMEDOUT:
             TIMED_OUT.add(str(path))
@@ -42,7 +50,7 @@ def username(uid):
 
 def process_io(entry):
     """Bytes read from and written to drives. Only your own processes are readable."""
-    values = re.findall(r"^(?:read_bytes|write_bytes): (\d+)", read(entry / "io"), re.M)
+    values = re.findall(r"^(?:read_bytes|write_bytes): (\d+)", read(entry + "/io"), re.M)
     return list(map(int, values)) if len(values) == 2 else None
 
 
@@ -50,10 +58,10 @@ def process_gpu(entry, seen):
     """GPU time in ns on the busiest engine, where the driver reports it in fdinfo."""
     engines = {}
     try:
-        for descriptor in os.scandir(entry / "fd"):
+        for descriptor in os.scandir(entry + "/fd"):
             if not os.readlink(descriptor.path).startswith("/dev/dri/"):
                 continue
-            info = read(entry / "fdinfo" / descriptor.name)
+            info = read(f"{entry}/fdinfo/{descriptor.name}")
             client = re.search(r"^drm-client-id:\s*(\d+)", info, re.M)
             device = re.search(r"^drm-pdev:\s*(\S+)", info, re.M)
             key = (device and device[1], client and client[1])
@@ -71,24 +79,31 @@ def process_gpu(entry, seen):
 def processes(gpu=False):
     rows = []
     clients = set()
-    for entry in PROC.iterdir():
+    me = os.getuid()
+    for entry in os.scandir(PROC):
         if not entry.name.isdecimal() or int(entry.name) == os.getpid():
             continue
-        stat = read(entry / "stat")
+        stat = read(entry.path + "/stat")
         opening, closing = stat.find("("), stat.rfind(")")
         parts = stat[closing + 2:].split()
         if len(parts) < 22 or opening == -1:
             continue
-        status = read(entry / "status")
-        uid = re.search(r"^Uid:\s+\d+\s+(\d+)", status, re.M)
-        if not uid:
+        try:
+            uid = os.stat(entry.path).st_uid
+        except OSError:
             continue
+        # Protected processes look root-owned from outside; kernel threads (PF_KTHREAD) really are.
+        if uid == 0 and not int(parts[6]) & 0x200000:
+            match = re.search(r"^Uid:\s+\d+\s+(\d+)", read(entry.path + "/status"), re.M)
+            uid = int(match[1]) if match else uid
+        mine = me in (0, uid)
         rows.append({
             "pid": int(entry.name), "name": stat[opening + 1:closing],
             "status": parts[0], "threads": int(parts[17]),
             "ticks": int(parts[11]) + int(parts[12]), "start": parts[19],
-            "rss": max(0, int(parts[21])) * PAGE, "user": username(int(uid[1])),
-            "io": process_io(entry), "gpuTime": process_gpu(entry, clients) if gpu else None,
+            "rss": max(0, int(parts[21])) * PAGE, "user": username(uid),
+            "io": process_io(entry.path) if mine else None,
+            "gpuTime": process_gpu(entry.path, clients) if gpu and mine else None,
         })
     return rows
 
@@ -211,8 +226,8 @@ def hardware():
     for zone in sorted(SYS.glob("class/thermal/thermal_zone*")):
         value = numeric(zone / "temp", 1000)
         limits = [
-            numeric(trip.with_name(trip.name.replace("_type", "_temp")), 1000)
-            for trip in zone.glob("trip_point_*_type") if read(trip) in {"hot", "critical"}
+            numeric(f"{zone}/{trip[:-5]}_temp", 1000) for trip in os.listdir(zone)
+            if trip.startswith("trip_point_") and trip.endswith("_type") and read(f"{zone}/{trip}") in {"hot", "critical"}
         ]
         if value is not None:
             sampled_zones.add(zone.resolve())
@@ -634,6 +649,7 @@ def sample(details, quick, graphics, process_graphics=False):
             network_info[name] = {
                 "state": read(device / "operstate"), "speed": numeric(device / "speed"),
             }
+    load = read(PROC / "loadavg").split()
     pressure = {}
     for resource in ("cpu", "memory", "io"):
         match = re.search(r"^some avg10=([\d.]+)", read(PROC / "pressure" / resource), re.M)
@@ -651,7 +667,7 @@ def sample(details, quick, graphics, process_graphics=False):
         "time": time.monotonic(), "ticksPerSecond": os.sysconf("SC_CLK_TCK"),
         "cpu": cpu, "cores": cores, "mem": mem, "net": net, "disks": disks,
         "physicalDisks": physical_disks, "diskInfo": disk_info, "networkInfo": network_info,
-        "load": read(PROC / "loadavg").split()[:3],
+        "load": load[:3], "tasks": [sum(name.isdecimal() for name in os.listdir(PROC)), int(load[3].split("/")[1])],
         "uptime": float(read(PROC / "uptime").split()[0]),
         "kernel": os.uname().release, "arch": os.uname().machine,
         "model": model[1] if model else read(SYS / "devices/virtual/dmi/id/product_name"),

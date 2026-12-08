@@ -1722,9 +1722,8 @@ ApplicationWindow {
                         }
                         StatTile {
                             label: qsTr("Processes")
-                            value: monitor.processRows.length ? String(monitor.processRows.length) : ""
-                            note: monitor.processRows.length ? qsTr("%1 threads").arg(
-                                monitor.processRows.reduce((sum, row) => sum + row.threads, 0)) : ""
+                            value: monitor.snapshot.tasks ? String(monitor.snapshot.tasks[0]) : ""
+                            note: monitor.snapshot.tasks ? qsTr("%1 threads").arg(monitor.snapshot.tasks[1]) : ""
                         }
                         StatTile {
                             label: qsTr("Swap")
