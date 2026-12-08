@@ -79,6 +79,9 @@ cmake --install build --prefix ~/.local
 ~/.local/bin/shrew
 ```
 
+If PySide6 lives in a virtual environment, add
+`-DSHREW_PYTHON=/path/to/venv/bin/python` to the first command.
+
 ## Build and test
 
 ```sh

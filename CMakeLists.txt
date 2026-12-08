@@ -5,6 +5,7 @@ set(CMAKE_INSTALL_LIBDIR "lib" CACHE PATH "Object code libraries")
 include(GNUInstallDirs)
 set(SHREW_APP_ID io.github.jc372.shrew)
 file(RELATIVE_PATH SHREW_DATA_FROM_BIN "${CMAKE_INSTALL_FULL_BINDIR}" "${CMAKE_INSTALL_FULL_DATADIR}/shrew")
+set(SHREW_PYTHON "python3" CACHE STRING "Python command the installed launcher runs")
 configure_file(data/shrew.in shrew @ONLY)
 configure_file(src/version.py.in version.py @ONLY)
 

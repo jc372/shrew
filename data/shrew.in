@@ -1,4 +1,4 @@
 #!/bin/sh
 set -eu
 bin_dir=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
-exec python3 "$bin_dir/@SHREW_DATA_FROM_BIN@/shrew.py" "$@"
+exec "@SHREW_PYTHON@" "$bin_dir/@SHREW_DATA_FROM_BIN@/shrew.py" "$@"

@@ -48,4 +48,5 @@ context and read [project state](docs/STATE.md) before changing it.
 
 CTest sets `QT_QPA_PLATFORM=offscreen`, `QT_QUICK_BACKEND=software`, and
 `QT_FORCE_STDERR_LOGGING=1`. Set `Python3_EXECUTABLE` at configure time if
-PySide6 is in a virtual environment. The launcher uses `python3` from PATH.
+PySide6 is in a virtual environment. The launcher uses `python3` from PATH unless
+`SHREW_PYTHON` is set at configure time.
