@@ -23,6 +23,8 @@ ApplicationWindow {
 
     SystemPalette { id: systemColors; colorGroup: SystemPalette.Active }
     TextEdit { id: clipboardHelper; visible: false }
+    // Tooltips show file and process names: never read those as HTML, which can load web images.
+    Item { Component.onCompleted: ToolTip.toolTip.contentItem.textFormat = Text.PlainText }
 
     // Appearance, chosen on the Customize page. "theme" means: use the theme's own.
     property string theme: "burrow"
