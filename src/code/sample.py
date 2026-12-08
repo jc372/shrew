@@ -876,7 +876,8 @@ def system_info():
     elif shutil.which("rpm"):
         packages.append(f"{len(command_line('rpm', '-qa').splitlines())} (rpm)")
     elif shutil.which("dpkg-query"):
-        packages.append(f"{len(command_line('dpkg-query', '-f', '.\n', '-W').splitlines())} (dpkg)")
+        count = len(command_line("dpkg-query", "-f", ".\n", "-W").splitlines())
+        packages.append(f"{count} (dpkg)")
     if shutil.which("flatpak"):
         apps = command_line("flatpak", "list", "--app", "--columns=application").splitlines()
         if apps:

@@ -193,9 +193,9 @@ ApplicationWindow {
     readonly property var coreGroups: {
         if (!hybridCpu)
             return [{title: "", short: "", names: coreNames, color: accent, maxMHz: sysCpu.maxMHz || 0}]
-        return [["performance", qsTr("Performance cores"), "P"], ["efficiency", qsTr("Efficiency cores"), "E"]].map(([kind, title, short]) => {
+        return [["performance", qsTr("Performance cores"), "P"], ["efficiency", qsTr("Efficiency cores"), "E"]].map(([kind, title, letter]) => {
             const names = coreNames.filter(name => coreType(name) === kind)
-            return {title: title, short: short, names: names, color: coreColor(kind), maxMHz: coreTopClock(names)}
+            return {title: title, short: letter, names: names, color: coreColor(kind), maxMHz: coreTopClock(names)}
         }).filter(group => group.names.length)
     }
     readonly property string cpuSummary: [sysCpu.cores ? (sysCpu.cores === sysCpu.threads ? qsTr("%1 cores").arg(sysCpu.cores)

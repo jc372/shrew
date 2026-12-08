@@ -25,6 +25,7 @@ As of: 2026-12-08
 | Debian sid ARM64 container, PySide6 6.11.2 | 0.1.2 at `9080814` | APT installed the DEB. It launched offscreen with only its required packages, and all four Python tests passed against the installed files. |
 | Fedora 45 ARM64 container, PySide6 6.11.2 | 0.1.2 at `9080814` | DNF installed the RPM. Same checks and result as Debian. |
 | ARM64 Zenbook, PySide6 6.12.0 | 0.1.2 at `9080814` | The extracted Arch package and portable archive have identical files and launched offscreen. `pacman -U` was not run. |
+| Debian 13 (PySide6 6.8.2) and Ubuntu 26.04 (6.10.2) ARM64 containers | 0.1.2 after lowering PySide6 to 6.8 | APT installed the DEB. It launched offscreen with only its required packages, and all four Python tests passed. |
 | Fedora 45 ARM64 QEMU guest, GNOME Shell 51.1 | 0.1.0 | Portable archive launched under GNOME Wayland with PySide6 6.11.2. |
 
 The x86-64 VM checks verified live memory, restored settings, pause and
@@ -73,6 +74,8 @@ App-menu launch and ARM64 native package installation remain unverified for
 
 ## Known problems
 
+- PySide6 6.8 and Python 3.11 are the oldest supported, and CI tests that pair. On 6.7 `ActionButton.click()` can't be
+  invoked by the smoke test; 6.6 lacks `bottomRightRadius`. Older Qt also rejects names like `short` as QML variables.
 - Host process, GPU, disk, and sensor readings are hardware- and
   permissions-dependent.
 
