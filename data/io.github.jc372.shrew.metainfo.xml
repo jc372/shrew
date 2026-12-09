@@ -20,12 +20,12 @@
   </provides>
   <screenshots>
     <screenshot type="default">
-      <image>https://raw.githubusercontent.com/jc372/shrew/v0.1.1/docs/shrew-overview.png</image>
+      <image>https://raw.githubusercontent.com/jc372/shrew/v0.1.2/docs/shrew-overview.png</image>
       <caption>The overview dashboard with example readings</caption>
     </screenshot>
   </screenshots>
   <releases>
-    <release type="development" version="0.1.2" date="2026-12-01">
+    <release version="0.1.2" date="2026-12-08">
       <description>
         <p>Adds themes with moving scenes and a running shrew, daily records, drive response times, a freeze log, per-app disk, network and GPU use, ping and Wi-Fi signal, a heat slowdown alert, and a Plasma 6 tray widget.</p>
       </description>

@@ -4,7 +4,7 @@ As of: 2026-12-08
 
 ## Working
 
-- Standalone Shrew 0.1.1 packages its Python launcher, Qt Quick dashboard,
+- Standalone Shrew 0.1.2 packages its Python launcher, Qt Quick dashboard,
   collectors, desktop entry, icon, and AppStream metadata. It has separate
   settings and runs without Plasma or the GNOME extension.
 - Sources were extracted from Widgets main at `19ef627`, with the standalone
@@ -60,8 +60,8 @@ App-menu launch and ARM64 native package installation remain unverified for
   `EnabledByDefault` lets Plasma's tray add Shrew itself the first time it sees it. (It was
   reverted on `release/0.1.1` and restored the same day, 2026-12-08.) The Widgets repo
   dropped its own Shrew widget.
-- The repo is private, so nobody else can download the v0.1.1 release. It has a portable archive and native Arch, Fedora,
-  and Debian packages.
+- v0.1.2 is the current release, and the repo went public with it on 2026-12-08. It has a portable archive and native
+  Arch, Fedora, and Debian packages.
 - On ARM64, the offscreen
   widget started Shrew and returned live CPU and memory readings. App and
   widget activation reused the same process.

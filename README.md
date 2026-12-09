@@ -43,17 +43,15 @@ Overview and Network show Wi-Fi signal, channel and link speed. Network can ping
 10, 30 or 60 times, once a second. It never pings until you ask. The same page lists the
 apps using your connection.
 
-Themes and the features in these two sections are in development builds after 0.1.1.
-
 ## Downloads
 
-The published [v0.1.1 release](https://github.com/jc372/shrew/releases/tag/v0.1.1)
-contains the standalone app. To try the Plasma widget, build Shrew from this
-checkout using the [source install](#install-from-source).
+Get Shrew from the [v0.1.2 release](https://github.com/jc372/shrew/releases/tag/v0.1.2).
+It needs Python 3.13 and PySide6 6.8 or newer, the versions in Debian 13. Each
+package includes the Plasma 6 tray widget.
 
 The same package files can be used on ARM64 and x86-64 where the required
 Python and Qt packages are available. Download
-[SHA256SUMS](https://github.com/jc372/shrew/releases/download/v0.1.1/SHA256SUMS)
+[SHA256SUMS](https://github.com/jc372/shrew/releases/download/v0.1.2/SHA256SUMS)
 alongside your package and verify it:
 
 ```sh
@@ -62,10 +60,10 @@ sha256sum --ignore-missing -c SHA256SUMS
 
 | Distribution | Download | Install command |
 | --- | --- | --- |
-| Arch Linux and derivatives | [Arch package](https://github.com/jc372/shrew/releases/download/v0.1.1/shrew-0.1.1-1-any.pkg.tar.zst) | `sudo pacman -U ./shrew-0.1.1-1-any.pkg.tar.zst` |
-| Fedora with PySide6 6.11 or newer | [RPM](https://github.com/jc372/shrew/releases/download/v0.1.1/shrew-0.1.1-1.noarch.rpm) | `sudo dnf install ./shrew-0.1.1-1.noarch.rpm` |
-| Debian unstable or a compatible distribution with PySide6 6.11 or newer | [DEB](https://github.com/jc372/shrew/releases/download/v0.1.1/shrew_0.1.1-1_all.deb) | `sudo apt install ./shrew_0.1.1-1_all.deb` |
-| Linux with Python and Qt installed | [Portable archive](https://github.com/jc372/shrew/releases/download/v0.1.1/shrew-0.1.1.tar.gz) | See [portable archive instructions](#portable-archive). |
+| Arch Linux and derivatives | [Arch package](https://github.com/jc372/shrew/releases/download/v0.1.2/shrew-0.1.2-1-any.pkg.tar.zst) | `sudo pacman -U ./shrew-0.1.2-1-any.pkg.tar.zst` |
+| Fedora 45 | [RPM](https://github.com/jc372/shrew/releases/download/v0.1.2/shrew-0.1.2-1.noarch.rpm) | `sudo dnf install ./shrew-0.1.2-1.noarch.rpm` |
+| Debian 13, Ubuntu 26.04, or newer | [DEB](https://github.com/jc372/shrew/releases/download/v0.1.2/shrew_0.1.2-1_all.deb) | `sudo apt install ./shrew_0.1.2-1_all.deb` |
+| Linux with Python and Qt installed | [Portable archive](https://github.com/jc372/shrew/releases/download/v0.1.2/shrew-0.1.2.tar.gz) | See [portable archive instructions](#portable-archive). |
 
 After installation, open Shrew from your app menu or run `shrew`.
 See the [install and launch test results](docs/STATE.md#install-and-launch-tests)
@@ -73,21 +71,19 @@ for the machines and package formats tested.
 
 ### Portable archive
 
-You need Python 3.11 or newer, PySide6 6.11 or newer with Qt Quick Controls
-and SVG support, and GNU coreutils. Builds from this checkout need Python 3.13 and
-PySide6 6.8 or newer, the versions in Debian 13, and also use
-PySide6 QtDBus (the `python3-pyside6.qtdbus` package on Debian). Use the
+You need Python 3.13 or newer, PySide6 6.8 or newer with QtDBus, Qt Quick
+Controls and SVG support, and GNU coreutils. Use the
 Qt Wayland plugin on Wayland. On
 Fedora, the Qt packages are `python3-pyside6` and `qt6-qtwayland`. Shrew
 uses `busctl` to read extra battery and drive-health data when UPower and
 UDisks are available. Hardware readings vary with the hardware, drivers, and
 the files readable by your user.
 
-Extract `shrew-0.1.1.tar.gz` and run it as your regular user.
+Extract `shrew-0.1.2.tar.gz` and run it as your regular user.
 
 ```sh
-tar -xzf shrew-0.1.1.tar.gz
-./shrew-0.1.1/bin/shrew
+tar -xzf shrew-0.1.2.tar.gz
+./shrew-0.1.2/bin/shrew
 ```
 
 Keep the extracted `bin/` and `share/` directories together.
