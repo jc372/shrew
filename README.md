@@ -10,6 +10,11 @@ Shrew started as a dashboard in [Widgets](https://github.com/jc372/widgets).
 It works on GNOME, Hyprland, and other Linux desktops with Qt available, and
 includes a live tray widget for Plasma 6.
 
+## Free and open source
+
+Shrew is free and open source under the MIT license, and it will stay that way: the app, its
+collectors and the tray widget.
+
 ## Themes
 
 ![The Customize page with seven themes](docs/shrew-themes.png)
@@ -47,7 +52,8 @@ apps using your connection.
 
 Get Shrew from the [v0.1.2 release](https://github.com/jc372/shrew/releases/tag/v0.1.2).
 It needs Python 3.13 and PySide6 6.8 or newer, the versions in Debian 13. Each
-package includes the Plasma 6 tray widget.
+package includes the Plasma 6 tray widget. The next release is a native program (C++ and Rust) that needs only Qt
+6.8 or newer: see [Install from source](#install-from-source).
 
 The same package files can be used on ARM64 and x86-64 where the required
 Python and Qt packages are available. Download
@@ -90,17 +96,19 @@ Keep the extracted `bin/` and `share/` directories together.
 
 ### Install from source
 
-Run from a checkout with `python3 src/shrew.py`, or use CMake to install it
-with a desktop launcher for your user.
+You need a C++20 compiler, CMake, Rust 1.85 or newer with Cargo, and Qt 6.8 or newer (Qt Quick, and Qt D-Bus on
+Linux). On Debian 13 that is `g++ cmake cargo qt6-base-dev qt6-declarative-dev` plus the `qml6-module-*` packages
+listed in `.github/workflows/test.yml`; on Arch, `gcc cmake rust qt6-base qt6-declarative qt6-svg`.
 
 ```sh
 cmake -S . -B build -DBUILD_TESTING=OFF
+cmake --build build -j8
+build/shrew                                  # straight from the build folder, or install it:
 cmake --install build --prefix ~/.local
 ~/.local/bin/shrew
 ```
 
-If PySide6 lives in a virtual environment, add
-`-DSHREW_PYTHON=/path/to/venv/bin/python` to the first command.
+Users of the packages need only Qt: Rust and the compiler are for building.
 
 ### Plasma 6 tray widget
 
@@ -118,6 +126,7 @@ add `-DSHREW_WITH_PLASMA=OFF` when configuring to leave them out.
 
 ```sh
 cmake -S . -B build -DBUILD_TESTING=ON
+cmake --build build -j8
 ctest --test-dir build --output-on-failure
 cpack --config build/CPackConfig.cmake -B dist
 ```
@@ -125,8 +134,7 @@ cpack --config build/CPackConfig.cmake -B dist
 The tests launch the real dashboard offscreen, check live readings, and run
 desktop-entry and AppStream validation when those tools are installed.
 
-If PySide6 is installed in a virtual environment, pass its Python executable
-as `-DPython3_EXECUTABLE=/path/to/venv/bin/python` when configuring tests.
+The collectors have their own tests too, run by `ctest` through `cargo test`.
 
 With `dpkg-deb` or `rpmbuild` installed, use the corresponding CPack
 generator.

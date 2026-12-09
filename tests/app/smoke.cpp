@@ -1,0 +1,251 @@
+// Launch the actual dashboard against the real collectors: saved options, live memory, pause and resume, disk scan,
+// the shrew's mood, ping, network apps, heat slowdowns, and resting. Readings that would load the CPU are faked.
+#include "dashboard.h"
+
+#include <QDir>
+#include <QFile>
+#include <QGuiApplication>
+#include <QQmlApplicationEngine>
+#include <QQuickWindow>
+#include <QTemporaryDir>
+#include <QTest>
+#include <QTimer>
+
+using namespace shrew;
+
+namespace {
+
+QTemporaryDir *testDir;
+
+QVariantList list(const QJSValue &value)
+{
+    return value.toVariant().toList();
+}
+
+}  // namespace
+
+class SmokeTest : public QObject
+{
+    Q_OBJECT
+
+private slots:
+    void initTestCase()
+    {
+        testDir = new QTemporaryDir;
+        QVERIFY(testDir->isValid());
+        qputenv("XDG_CONFIG_HOME", testDir->path().toUtf8());
+        qputenv("SHREW_STATE_DIR", (testDir->path() + QStringLiteral("/state")).toUtf8());
+    }
+
+    void cleanupTestCase() { delete testDir; }
+
+    void dashboard()
+    {
+        QSettings settings(QStringLiteral("jc372"), QStringLiteral("Shrew Standalone"));
+        settings.setValue(QStringLiteral("startPage"), QStringLiteral("\"processes\""));
+        settings.setValue(QStringLiteral("refreshMs"), QStringLiteral("5000"));
+        settings.sync();
+
+        QQmlApplicationEngine engine;
+        QQuickWindow *window = createWindow(*qGuiApp, engine);
+        QVERIFY(window);
+        Dashboard dashboard(&engine, window);
+        const QJSValue js = dashboard.window();
+
+        QVERIFY(QTest::qWaitFor([&] {
+            return window->property("memoryPercent").toDouble() > 0 && !dashboard.jobs.contains(QStringLiteral("system"));
+        }, 9000));
+        QVERIFY(window->isVisible());
+        QVERIFY(!window->property("sampleFailed").toBool());
+        QCOMPARE(window->property("page"), window->property("processesPage"));
+        QVERIFY(!window->property("processHeatmap").toBool());
+        // Try the heatmap without saving it, then make it the favorite.
+        window->setProperty("processHeatmap", true);
+        settings.sync();
+        QVERIFY(!settings.value(QStringLiteral("processView")).isValid());
+        QVERIFY(QMetaObject::invokeMethod(window->findChild<QObject *>(QStringLiteral("favoriteView")), "click"));
+        settings.sync();
+        QCOMPARE(settings.value(QStringLiteral("processView")).toString(), QStringLiteral("\"heatmap\""));
+        const auto cores = list(js.property(QStringLiteral("coreNames"))).size();
+        QCOMPARE(dashboard.call(QStringLiteral("wholeCpu"), {100}).toNumber(), 100.0 / cores);
+        QCOMPARE(dashboard.liveTimer->interval(), 5000);
+
+        dashboard.call(QStringLiteral("setOption"), {QStringLiteral("refreshMs"), 1000});
+        QCOMPARE(dashboard.liveTimer->interval(), 1000);
+        settings.sync();
+        QCOMPARE(settings.value(QStringLiteral("refreshMs")).toString(), QStringLiteral("1000"));
+        window->setProperty("paused", true);
+        QVERIFY(js.property(QStringLiteral("previous")).isNull());
+        window->setProperty("paused", false);
+        QVERIFY(QTest::qWaitFor([&] { return !js.property(QStringLiteral("previous")).isNull(); }, 9000));
+
+        // The disk map scans through its own collector.
+        QDir folder(testDir->path());
+        QVERIFY(folder.mkpath(QStringLiteral("folder")));
+        QFile example(folder.filePath(QStringLiteral("folder/example.txt")));
+        QVERIFY(example.open(QIODevice::WriteOnly));
+        example.write("Example data\n");
+        example.close();
+        QJSValue scanned;
+        dashboard.run(QStringLiteral("scan"), {folder.filePath(QStringLiteral("folder"))},
+                      [&](const QJSValue &data) { scanned = data; }, {}, true);
+        QVERIFY(QTest::qWaitFor([&] { return !scanned.isUndefined(); }, 9000));
+        QCOMPARE(scanned.property(QStringLiteral("path")).toString(), folder.filePath(QStringLiteral("folder")));
+
+        // Duplicate labels and an unreadable channel exercise persistent selection.
+        window->setProperty("paused", true);
+        dashboard.set(QStringLiteral("fans"), dashboard.parse(R"([
+            {"id": "a", "name": "test · Pump", "channel": "fan1", "value": 0},
+            {"id": "b", "name": "test · Pump", "channel": "fan7", "value": 2818},
+            {"id": "c", "name": "test · Other", "channel": "fan3", "value": null}])"));
+        dashboard.call(QStringLiteral("setOption"), {QStringLiteral("aioEnabled"), true});
+        dashboard.call(QStringLiteral("setOption"), {QStringLiteral("pumpSensorId"), QStringLiteral("b")});
+        dashboard.call(QStringLiteral("setOption"), {QStringLiteral("startPage"), QStringLiteral("aio")});
+        window->setProperty("page", window->property("aioPage"));
+        QObject *picker = window->findChild<QObject *>(QStringLiteral("pumpSensorPicker"));
+        QVERIFY(picker);
+        QCOMPARE(picker->property("currentIndex").toInt(), 2);
+        QCOMPARE(js.property(QStringLiteral("pumpSensor")).property(QStringLiteral("value")).toInt(), 2818);
+        dashboard.set(QStringLiteral("fans"), dashboard.parse("[]"));
+        QVERIFY(js.property(QStringLiteral("pumpSensor")).isNull());
+        settings.sync();
+        QCOMPARE(settings.value(QStringLiteral("pumpSensorId")).toString(), QStringLiteral("\"b\""));
+
+        window->setProperty("sortKey", QStringLiteral("disk"));
+        window->setProperty("descending", false);
+        window->setProperty("heatmapMetric", QStringLiteral("rss"));
+        window->setProperty("batteryHours", 6);
+        window->setProperty("page", window->property("storagePage"));
+        dashboard.call(QStringLiteral("setOption"), {QStringLiteral("startPage"), QStringLiteral("last")});
+        window->setProperty("page", window->property("aioPage"));
+        QVERIFY(js.property(QStringLiteral("history")).hasProperty(QStringLiteral("today")));
+
+        // Moving animations: on by default, and off really stops the clock.
+        window->setProperty("paused", false);
+        QVERIFY(window->property("motion").toString() == QLatin1String("on") && window->property("moving").toBool());
+        dashboard.call(QStringLiteral("setOption"), {QStringLiteral("motion"), QStringLiteral("off")});
+        const QVariant clock = window->property("sceneClock");
+        QTest::qWait(300);
+        QVERIFY(!window->property("moving").toBool());
+        QCOMPARE(window->property("sceneClock"), clock);
+
+        // The shrew has its own CPU reading: the 5-second refresh doesn't hold it up.
+        dashboard.pulseTimer->stop();
+        dashboard.cpuTimes.reset();
+        dashboard.loads.clear();
+        window->setProperty("cpuNow", -1);
+        dashboard.pulse();
+        QTest::qWait(200);
+        dashboard.pulse();
+        const double now = window->property("cpuNow").toDouble();
+        QVERIFY2(now >= 0 && now <= 100, qPrintable(QString::number(now)));
+
+        // A busy CPU has to last six seconds to start the rage. These readings are fake.
+        window->setProperty("paused", true);
+        dashboard.loads.clear();
+        const QList<std::pair<QList<double>, bool>> moods = {
+            {{95, 95, 95, 95, 95}, false}, {{10, 10, 10, 10, 10, 10}, false}, {{95, 90, 95, 90, 95, 90}, true},
+            {{70, 70, 70, 70, 70, 70}, true}, {{20, 20, 20, 20, 20, 20}, false}};
+        for (const auto &[readings, raging] : moods) {
+            for (double value : readings)
+                dashboard.feel(value);
+            QCOMPARE(window->property("raging").toBool(), raging);
+        }
+
+        // Out of sight, the shrew forgets its mood.
+        for (int index = 0; index < 6; ++index)
+            dashboard.feel(95);
+        QVERIFY(window->property("raging").toBool());
+        dashboard.rest();
+        QVERIFY(!window->property("raging").toBool());
+        QCOMPARE(window->property("cpuNow").toDouble(), -1.0);
+        window->setProperty("resting", false);
+
+        // A late reply replaces "no answer yet".
+        QCOMPARE(window->property("pingTarget").toString(), QStringLiteral("off"));
+        QVERIFY(!dashboard.ping);
+        for (const auto &[key, spent] : QList<std::pair<int, QJSValue>>{
+                 {1, QJSValue(10)}, {2, QJSValue(QJSValue::NullValue)}, {3, QJSValue(14)}, {2, QJSValue(900)}})
+            dashboard.call(QStringLiteral("acceptPing"), {key, spent});
+        QCOMPARE(list(js.property(QStringLiteral("pingTimes"))), (QVariantList{10, 900, 14}));
+
+        // A run is capped, and nothing pings until asked.
+        QFile tool(folder.filePath(QStringLiteral("ping")));
+        QVERIFY(tool.open(QIODevice::WriteOnly));
+        tool.write("#!/bin/sh\nprintf \"%s\\n\" \"$*\" >> \"$0.log\"\necho \"64 bytes from x: icmp_seq=1 ttl=1 time=5 ms\"\n");
+        tool.close();
+        tool.setPermissions(tool.permissions() | QFile::ExeOwner);
+        const QByteArray path = qgetenv("PATH");
+        qputenv("PATH", testDir->path().toUtf8() + ':' + path);
+        dashboard.call(QStringLiteral("setOption"), {QStringLiteral("pingTarget"), QStringLiteral("cloudflare")});
+        QVERIFY(!dashboard.ping);
+        QCOMPARE(window->property("pingCount").toInt(), 10);
+        dashboard.call(QStringLiteral("setOption"), {QStringLiteral("pingCount"), 30});
+        dashboard.call(QStringLiteral("startPing"));
+        QVERIFY(window->property("pingRunning").toBool());
+        QVERIFY(QTest::qWaitFor([&] { return !window->property("pingRunning").toBool(); }, 9000));
+        qputenv("PATH", path);
+        QFile log(folder.filePath(QStringLiteral("ping.log")));
+        QVERIFY(log.open(QIODevice::ReadOnly));
+        QCOMPARE(log.readAll(), QByteArray("-n -O -i 1 -W 2 -c 30 1.1.1.1\n"));
+        const QVariantList pings = list(js.property(QStringLiteral("pings")));
+        QCOMPARE(pings.size(), 30);
+        QCOMPARE(pings[0].toMap().value(QStringLiteral("ms")).toInt(), 5);
+        QVERIFY(pings[1].toMap().value(QStringLiteral("ms")).isNull());
+
+        // Two processes of one app are added together; connections opened since the last sample count from zero.
+        const QJSValue first = dashboard.parse(R"({"networkApps": [{"pid": 1, "name": "web", "sockets": {"a": 100}},
+            {"pid": 2, "name": "web", "sockets": {"b": 0}}]})");
+        const QJSValue second = dashboard.parse(R"({"networkApps": [{"pid": 1, "name": "web", "sockets": {"a": 300, "c": 50}},
+            {"pid": 2, "name": "web", "sockets": {"b": 50}}]})");
+        dashboard.call(QStringLiteral("noteApps"), {second, first, 2});
+        const QVariantList apps = list(js.property(QStringLiteral("networkApps")));
+        QCOMPARE(apps.size(), 1);
+        QCOMPARE(apps[0].toMap(), (QVariantMap{{QStringLiteral("name"), QStringLiteral("web")}, {QStringLiteral("rate"), 150},
+                                               {QStringLiteral("connections"), 3}}));
+
+        // Heat slowdowns show at once and stay readable for ten seconds.
+        QJSValue before;
+        const QList<std::tuple<int, QString, int, QStringList>> steps = {
+            {100, QStringLiteral("[]"), 0, {}}, {102, QStringLiteral("[\"GPU\"]"), 0, {QStringLiteral("GPU")}},
+            {104, QStringLiteral("[]"), 1000, {QStringLiteral("CPU")}}, {110, QStringLiteral("[]"), 1000, {QStringLiteral("CPU")}},
+            {120, QStringLiteral("[]"), 1000, {}}};
+        for (const auto &[moment, active, spent, expected] : steps) {
+            const QJSValue sample = dashboard.parse(QStringLiteral(R"({"time": %1, "slowdown": {"active": %2, "cpuMs": %3}})")
+                                                        .arg(moment).arg(active).arg(spent).toUtf8());
+            dashboard.call(QStringLiteral("noteSlowdown"), {sample, moment > 100 ? before : QJSValue(QJSValue::NullValue)});
+            before = sample;
+            QCOMPARE(js.property(QStringLiteral("slowed")).toVariant().toStringList(), expected);
+        }
+
+        // Out of sight, the open page is dropped; coming back rebuilds it with the same choice.
+        dashboard.rest();
+        QTest::qWait(700);
+        QVERIFY(!window->findChild<QObject *>(QStringLiteral("pumpSensorPicker")));
+        dashboard.wake();
+        QVERIFY(window->findChild<QObject *>(QStringLiteral("pumpSensorPicker")));
+
+        {
+            QQmlApplicationEngine restoredEngine;
+            QQuickWindow *restoredWindow = createWindow(*qGuiApp, restoredEngine);
+            QVERIFY(restoredWindow);
+            Dashboard restored(&restoredEngine, restoredWindow);
+            QCOMPARE(restoredWindow->property("page"), restoredWindow->property("aioPage"));
+            QCOMPARE(restoredWindow->property("pumpSensorId").toString(), QStringLiteral("b"));
+            QCOMPARE(restoredWindow->property("motion").toString(), QStringLiteral("off"));
+            QCOMPARE(restoredWindow->property("pingCount").toInt(), 30);
+            QVERIFY(!restored.ping);  // remembered, not restarted
+            QCOMPARE(restoredWindow->property("sortKey").toString(), QStringLiteral("disk"));
+            QCOMPARE(restoredWindow->property("descending").toBool(), false);
+            QCOMPARE(restoredWindow->property("heatmapMetric").toString(), QStringLiteral("rss"));
+            QCOMPARE(restoredWindow->property("batteryHours").toInt(), 6);
+            restored.close();
+            restoredWindow->close();
+        }
+        dashboard.close();
+        window->close();
+    }
+};
+
+QTEST_MAIN(SmokeTest)
+#include "smoke.moc"

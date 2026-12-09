@@ -1,0 +1,63 @@
+# Collectors
+
+Shrew's window never reads the hardware itself. It runs a **collector**, a short-lived program that prints one JSON
+object and exits. Linux's collectors are in `collectors/` (Rust). A collector for another system prints the same JSON, so the dashboard, themes and history work unchanged on every system.
+
+## Finding the collector
+
+The app looks in the folder named by `SHREW_COLLECTORS`, then in the installed `libexec/shrew`, then in the build's
+`cargo/release`. For a collector called `sample` it runs, in this order:
+
+1. `sample.py`, with `python3` (or `SHREW_PYTHON`), for trying a collector out without building it;
+2. `sample.exe` or `sample`, a native program, run directly.
+
+The same applies to `diskmap`. Shrew stops a collector that runs longer than 12 seconds and treats it as failed. A
+missing collector also counts as failed, and the page shows that no reading is available.
+
+## Rules for every collector
+
+- Print exactly one JSON object on standard output and exit with status 0. Anything else counts as a failure.
+- **Unknown is not zero.** Leave out a reading you can't get, or set it to `null`. Never print `0` for "don't know".
+- Run without administrator or root rights. A reading that needs them is optional and appears only when it is
+  available without asking.
+- Finish well under a second for `sample --quick`. Never start a slow program on every sample.
+- Units: bytes, seconds, degrees Celsius, watts, MHz and RPM. Counters (CPU time, network and disk bytes) are
+  cumulative since boot; the dashboard works out rates.
+
+## `sample`: the live reading
+
+Arguments: `--quick` (no process list), `--details` (drive and network names and sizes), `--graphics` (GPUs),
+`--process-gpu` (GPU use per process), `--apps` (apps using the network), `--wifi`, and `--track` (add `history`).
+
+The field names follow Linux's own today, so other systems fill in the same names.
+
+| Field | Shape |
+|---|---|
+| `time` | Monotonic seconds, any start |
+| `boot` | Optional. A string that changes at every boot (Linux reads `/proc/sys/kernel/random/boot_id`) |
+| `ticksPerSecond` | Units of the `cpu` counters per second |
+| `cpu` | `{"cpu": [total, idle], "cpu0": [total, idle], ...}`, cumulative counters for all cores, then each core |
+| `cores` | `{"cpu0": MHz or null, ...}` |
+| `mem` | Bytes. Uses `MemTotal`, `MemAvailable`, `MemFree`, `Cached`, `Buffers`, `SReclaimable`, `Shmem`, `SwapTotal`, `SwapFree` |
+| `net` | `{"name": [received bytes, sent bytes]}` |
+| `disks` | `{"name": [read bytes, written bytes, busy ms, reads, read ms, writes, write ms, waiting]}` |
+| `physicalDisks` | Names in `disks` that are real drives |
+| `diskInfo`, `networkInfo` | With `--details`: `{"name": {"model", "capacity"}}` and `{"name": {"state", "speed"}}` |
+| `mounts` | With `--details`: the storage list |
+| `temperatures`, `temperatureAlerts` | Sensors grouped for display, and any at their limit |
+| `gpus` | One record per GPU: name, driver, load, memory used and total, temperature, clocks (each may be null) |
+| `power`, `slowdown` | Power readings, and whether heat is slowing the CPU or GPU |
+| `processes` | Empty with `--quick` |
+| `load`, `tasks`, `pressure` | Linux load average, task counts and pressure. Other systems may print `null` |
+| `uptime`, `kernel`, `arch`, `model`, `profile` | Seconds, OS version, CPU architecture, computer or CPU name, power profile |
+| `laptopBattery`, `batteryNow` | Whether there is a battery, and its `percentage`, `watts`, `state`, `onBattery`, `seconds` |
+| `networkApps`, `wifi` | With `--apps` and `--wifi`, else `null` |
+
+`collectors/src/sample.rs` is the reference: when this table and the code disagree, the code is right, and this table
+should be fixed.
+
+## Other modes
+
+`sample --system` (hardware details page), `--battery HOURS` (battery history), `--fans`, `--smart` (drive health),
+`--drive-log` (drive errors), `--panel` (one reading for the tray widget), and `diskmap PATH` (folder sizes). A collector that can't do a mode prints `null` or
+`{"available": false}` and exits 0.
