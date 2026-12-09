@@ -13,6 +13,9 @@ context and read [project state](docs/STATE.md) before changing it.
 
 ## Project rules
 
+- This repo is public. In every clone, run `git config core.hooksPath .githooks` before the first push, and commit with
+  a GitHub no-reply email. `.githooks/pre-push` stops personal emails, keys, private IPs and home paths. If it stops
+  you, fix the commits. Use `--no-verify` only when jc agrees it's a false alarm. It can't read images: look at those yourself.
 - Preserve the standalone app's ability to run outside Plasma and GNOME Shell.
 - Treat missing hardware, UPower, UDisks, and vendor tools as unavailable
   readings. Keep collectors bounded and run them without elevated privileges.

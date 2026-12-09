@@ -1,0 +1,46 @@
+#!/bin/bash
+# Stop a push that would publish a personal email, key, password, private IP or home folder path.
+# Turn on once per clone: git config core.hooksPath .githooks
+set -euo pipefail
+remote=$1
+zero='^0+$'
+allowed='^([^ ]+@users\.noreply\.github\.com|noreply@(github|anthropic)\.com)$'
+octet='[0-9]{1,3}'
+patterns=(
+    '-----BEGIN [A-Z ]*PRIVATE KEY'
+    '(gh[pousr]_|github_pat_|sk-|xox[abpr]-|tskey-)[A-Za-z0-9_-]{16,}'
+    'AKIA[0-9A-Z]{16}'
+    '(password|passwd|secret|token|api_?key)["'\'']? *[:=] *["'\''][^"'\'' ]{6,}["'\'']'
+    "(^|[^0-9.])(192\.168|10\.$octet|172\.(1[6-9]|2[0-9]|3[01])|100\.(6[4-9]|[7-9][0-9]|1[01][0-9]|12[0-7]))\.$octet\.$octet([^0-9.]|\$)"
+    '(/home|/Users)/[A-Za-z][A-Za-z0-9._-]*'
+    '[A-Za-z0-9._%+-]+@(icloud|me|gmail|outlook|hotmail|live|yahoo|proton|protonmail|pm)\.(com|me)'
+)
+args=()
+for pattern in "${patterns[@]}"; do args+=(-e "$pattern"); done
+bad=0
+while read -r _ local_sha _ remote_sha; do
+    [[ ! $local_sha =~ $zero ]] || continue   # deleting a branch
+    if [[ $(git cat-file -t "$local_sha") = tag ]]; then
+        tagger=$(git for-each-ref --points-at "$local_sha^{}" --format='%(objectname) %(taggeremail:trim)' refs/tags | sed -n "s/^$local_sha //p" | head -1)
+        [[ $tagger =~ $allowed ]] || { echo "tag ${local_sha:0:7} uses the email $tagger"; bad=1; }
+        ! git cat-file tag "$local_sha" | sed '1,/^$/d' | grep -aiE "${args[@]}" || bad=1
+    fi
+    known=(--remotes="$remote")
+    if [[ ! $remote_sha =~ $zero ]] && git cat-file -e "$remote_sha" 2>/dev/null; then known+=("$remote_sha"); fi
+    commits=$(git rev-list "$local_sha" --not "${known[@]}")
+    for commit in $commits; do
+        for email in $(git show -s --format='%ae %ce' "$commit"); do
+            [[ $email =~ $allowed ]] || { echo "commit ${commit:0:7} uses the email $email"; bad=1; }
+        done
+        # The message, file names and every added line, even if a later commit removes it.
+        found=$({ git show -s --format=%B "$commit"
+                  git show --format= --name-only --diff-merges=first-parent "$commit"
+                  git show --format= --text --no-ext-diff --no-color --diff-merges=first-parent "$commit" | sed -n 's/^+//p'
+                } | grep -aiE "${args[@]}" | cut -c1-160 | head -5 || true)
+        [[ ! $found ]] || { printf 'commit %s contains:\n%s\n' "${commit:0:7}" "$found"; bad=1; }
+    done
+done >&2
+if ((bad)); then
+    echo "Push stopped: fix the commits above. A later commit that removes the text is not enough." >&2
+    exit 1
+fi
