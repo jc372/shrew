@@ -60,7 +60,8 @@ App-menu launch and ARM64 native package installation remain unverified for
   `EnabledByDefault` lets Plasma's tray add Shrew itself the first time it sees it. (It was
   reverted on `release/0.1.1` and restored the same day, 2026-12-08.) The Widgets repo
   dropped its own Shrew widget.
-- v0.1.2 is the current release, and the repo went public with it on 2026-12-08. It has a portable archive and native
+- v0.1.2 is the current release, and the repo went public with it on 2026-12-08. It was made private
+  again on 2026-12-09 . It has a portable archive and native
   Arch, Fedora, and Debian packages.
 - On ARM64, the offscreen
   widget started Shrew and returned live CPU and memory readings. App and
