@@ -22,9 +22,9 @@ As of: 2026-12-08
 | Debian sid x86-64 QEMU guest, PySide6 6.11.2 | 0.1.1 at `92b7aae` | APT installed the DEB. The native and portable launchers and dashboard checks passed under Weston Wayland. |
 | Fedora 45 x86-64 QEMU guest, PySide6 6.11.2 | 0.1.1 at `92b7aae` | DNF installed the RPM. The native and portable launchers and dashboard checks passed under Weston Wayland. |
 | ARM64 Zenbook, PySide6 6.12.0 | 0.1.1 | Offscreen dashboard tests verified saved view options, refresh interval, live memory, pause and resume, and a disk scan. The extracted archive launched offscreen. Desktop entry and AppStream validation passed. |
-| Debian sid ARM64 container, PySide6 6.11.2 | 0.1.2 at `9080814` | APT installed the DEB. It launched offscreen with only its required packages, and all four Python tests passed against the installed files. |
-| Fedora 45 ARM64 container, PySide6 6.11.2 | 0.1.2 at `9080814` | DNF installed the RPM. Same checks and result as Debian. |
-| ARM64 Zenbook, PySide6 6.12.0 | 0.1.2 at `9080814` | The extracted Arch package and portable archive have identical files and launched offscreen. `pacman -U` was not run. |
+| Debian sid ARM64 container, PySide6 6.11.2 | 0.1.2 at `7dabe1f` | APT installed the DEB. It launched offscreen with only its required packages, and all four Python tests passed against the installed files. |
+| Fedora 45 ARM64 container, PySide6 6.11.2 | 0.1.2 at `7dabe1f` | DNF installed the RPM. Same checks and result as Debian. |
+| ARM64 Zenbook, PySide6 6.12.0 | 0.1.2 at `7dabe1f` | The extracted Arch package and portable archive have identical files and launched offscreen. `pacman -U` was not run. |
 | Debian 13 (PySide6 6.8.2) and Ubuntu 26.04 (6.10.2) ARM64 containers | 0.1.2 after lowering PySide6 to 6.8 | APT installed the DEB. It launched offscreen with only its required packages, and all four Python tests passed. |
 | Fedora 45 ARM64 QEMU guest, GNOME Shell 51.1 | 0.1.0 | Portable archive launched under GNOME Wayland with PySide6 6.11.2. |
 
@@ -37,7 +37,7 @@ App-menu launch and ARM64 native package installation remain unverified for
 
 ## In flight
 
-- Branch `themes` (merged to `main` 2026-12-08) started from `6e408b9`, the newest app code before the
+- Branch `themes` (merged to `main` 2026-12-08) started from `23a42af`, the newest app code before the
   Plasma widget merge on `release/0.1.1`. It added seven themes, live scenes, the running
   shrew, a side menu, and the Customize page. Checked offscreen on ARM64 with Vulkan and
   software rendering. `keep_budget` holds the window to about 6% of one core.
