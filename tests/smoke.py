@@ -114,6 +114,14 @@ def main():
                     dashboard.feel(value)
                 assert window.property('raging') == raging, load
 
+            # Out of sight, the shrew forgets its mood.
+            for value in [95] * 6:
+                dashboard.feel(value)
+            assert window.property('raging')
+            dashboard.rest()
+            assert not window.property('raging') and window.property('cpuNow') == -1
+            window.setProperty('resting', False)
+
             # Ping parsing and a late reply, without sending anything.
             assert window.property('pingTarget') == 'off' and dashboard.ping is None
             assert ping_reply('64 bytes from 1.1.1.1: icmp_seq=7 ttl=57 time=12.5 ms') == (7, 12.5)

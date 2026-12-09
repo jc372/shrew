@@ -148,6 +148,8 @@ class Dashboard(QObject):
     def rest(self):
         """Out of sight: drop the pages, scenes and caches, and only keep the charts' history going."""
         self.window.setProperty('resting', True)
+        self.window.setProperty('cpuNow', -1)  # don't come back in an old mood
+        self.window.setProperty('sustainedCpu', 0)
         self.live_timer.setInterval(max(5000, self.window.property('refreshMs')))
         QTimer.singleShot(500, self.trim)
 
