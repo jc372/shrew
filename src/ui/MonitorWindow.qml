@@ -42,8 +42,8 @@ ApplicationWindow {
     }
 
     // One clock moves the scene and the shrew, faster with CPU load. The refresh setting doesn't
-    // affect it: shrew.py sets `cpuNow` and `sustainedCpu` once a second. It stops when nobody can see
-    // it, ticks slowly on battery, and backs off (`strain`, set by shrew.py) if Shrew gets expensive.
+    // affect it: dashboard.cpp sets `cpuNow` and `sustainedCpu` once a second. It stops when nobody can see
+    // it, ticks slowly on battery, and backs off (`strain`, set by dashboard.cpp) if Shrew gets expensive.
     property bool resting: false
     property int strain: 0
     readonly property bool moving: motion !== "off" && visible && !resting && !paused && strain < 4
@@ -151,7 +151,7 @@ ApplicationWindow {
         .filter(tab => (tab.page !== powerPage || hasBattery) && (tab.page !== aioPage || aioEnabled))
     function pageIndex(key) { return Math.max(0, pageKeys.indexOf(key)) }
 
-    // View options, saved by shrew.py.
+    // View options, saved by dashboard.cpp.
     property string startPage: "overview"    // a page key, or "last"
     property string lastPage: "overview"
     property string processView: "list"
@@ -174,7 +174,7 @@ ApplicationWindow {
         }
     }
 
-    // Mostly static facts from `sample.py --system`, read when the dashboard opens.
+    // Mostly static facts from `sample --system`, read when the dashboard opens.
     property var system: ({})
     readonly property var sysCpu: system.cpu || {}
     readonly property var sysOs: system.os || {}
@@ -285,7 +285,7 @@ ApplicationWindow {
         clipboardHelper.text = ""
     }
 
-    // Drive health from `sample.py --smart` (UDisks).
+    // Drive health from `sample --smart` (UDisks).
     property var smart: ({})
     readonly property var smartDrives: smart.drives || []
     readonly property string driveHealth: !smartDrives.length ? ""
@@ -524,7 +524,7 @@ ApplicationWindow {
         networkApps = Object.values(apps).sort((a, b) => b.rate - a.rate || b.connections - a.connections || a.name.localeCompare(b.name))
     }
 
-    // Ping, off until a target is picked. shrew.py runs it and reports each packet; ms is null when it got lost.
+    // Ping, off until a target is picked. dashboard.cpp runs it and reports each packet; ms is null when it got lost.
     property string pingTarget: "off"    // off, router, cloudflare, google
     property int pingCount: 10
     readonly property var pingCounts: [10, 30, 60]
@@ -572,7 +572,7 @@ ApplicationWindow {
             slowed = []
     }
 
-    // Records and drive stalls, kept by history.py across launches.
+    // Records and drive stalls, kept by the collectors' history.rs across launches.
     property var history: ({})
     property var driveLog: ({})
     property string celebration: ""

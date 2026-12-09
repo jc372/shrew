@@ -1,6 +1,6 @@
 # State
 
-As of: 2026-12-08
+As of: 2026-12-09
 
 ## Working
 
@@ -43,7 +43,7 @@ App-menu launch and ARM64 native package installation remain unverified for
   software rendering. `keep_budget` holds the window to about 6% of one core.
   Installed for the user on the ARM64 Zenbook and opened from its desktop entry under Plasma Wayland.
   Not yet tried on other machines.
-- Records, drive response time and the freeze log use `history.py`. Live state is in `$XDG_RUNTIME_DIR/shrew`,
+- Records, drive response time and the freeze log use `history.py` (`collectors/src/history.rs` on `native-app`, same files). Live state is in `$XDG_RUNTIME_DIR/shrew`,
   saved history in `~/.local/state/shrew/history.json`.
 - Minimized or fully hidden, Shrew drops its open page and scenes and samples every 5 s. The tray no longer keeps
   a Shrew process running. Measured 2026-12-08 on the A16: 180 MB open (was 288), 170 MB minimized, none for the tray.
@@ -61,7 +61,7 @@ App-menu launch and ARM64 native package installation remain unverified for
   reverted on `release/0.1.1` and restored the same day, 2026-12-08.) The Widgets repo
   dropped its own Shrew widget.
 - v0.1.2 is the current release, and the repo went public with it on 2026-12-08. It was made private
-  again on 2026-12-09 . It has a portable archive and native
+  again on 2026-12-09. It has a portable archive and native
   Arch, Fedora, and Debian packages.
 - On ARM64, the offscreen
   widget started Shrew and returned live CPU and memory readings. App and
@@ -73,14 +73,46 @@ App-menu launch and ARM64 native package installation remain unverified for
   desktop now runs the bundled widget from a CMake user-prefix install with
   `SHREW_WITH_PLASMA=ON`, in place of the Widgets Shrew plasmoid.
 
+- Branch `platform-backends` (2026-12-09): the window finds its collectors through `SHREW_COLLECTORS` and runs a
+  Python script or a native program (`docs/COLLECTORS.md`). It stops hung collectors itself instead of using
+  `timeout`, which not every system has. D-Bus, `/proc` and `fcntl` are optional, so `shrew.py` can start without them.
+  Checked on the ARM64 Zenbook: all 7 tests pass, the real Linux collector returns a sample through the new path, and
+  a collector that hangs is stopped at the limit. Without D-Bus, a second launch
+  opens a second window.
+
+- Branch `native-app` (2026-12-09): the app is C++ (`src/app/`), with no PySide6. The QML is unchanged, and the
+  Linux collectors are still Python. The C++ is a line-by-line port of `shrew.py`, and the smoke and theme tests were
+  ported with it. Checked on the ARM64 Zenbook: all tests pass. Offscreen, two runs each over 10 s, against the
+  Python app with the same collectors: memory 92 MB against 113-119 MB, CPU 0.27 s against 0.43-0.62 s, and
+  `--version` in 56 ms against 89 ms. Not yet run in a real desktop session or installed as a package.
+- Also on `native-app`: the Linux collectors are Rust (`collectors/`), so Shrew needs no Python. They are a port
+  of the Python ones, function by function, and write the same history files. On the ARM64 Zenbook every mode
+  (`--quick`, `--details --graphics`, `--track --apps --wifi`, `--system`, `--fans`, `--battery`, `--smart`,
+  `--drive-log`, `--panel`, and `diskmap` on three folders) printed the same JSON as Python, apart from readings that
+  change between runs. Per run, over 20 runs: the usual refresh 8.9 ms of CPU against 45.6 ms (31 ms against 67 ms
+  wall); the processes page 45 ms against 82 ms; the tray reading 9.3 ms against 39 ms. Not yet checked on x86-64,
+  NVIDIA (`nvidia-smi` parsing is unit-tested only), Intel xe, or a machine with ATA drives.
+
 ## Known problems
 
-- Debian 13 is the minimum (jc, 2026-12-08): Python 3.13 and PySide6 6.8, tested in CI. On 6.7 `ActionButton.click()` can't be
+- Debian 13 is the minimum (jc, 2026-12-08): Python 3.13 and PySide6 6.8 for 0.1.2; Qt 6.8 for the C++ app on `native-app`, tested in CI. On 6.7 `ActionButton.click()` can't be
   invoked by the smoke test; 6.6 lacks `bottomRightRadius`. Older Qt also rejects names like `short` as QML variables.
 - Host process, GPU, disk, and sensor readings are hardware- and
   permissions-dependent.
 
 ## Next
+
+- Page builder in the free core: users make their own screens from cards (numbers, dials, bars, graphs, clocks, text
+  and pictures) and export and import a small file without their pictures. Layouts must be data only, never QML or
+  JavaScript, so a shared file can't run code.
+- Handheld screens (Steam Deck 1280x800, Legion Go S 1920x1200): the same app, not a separate build. Checked offscreen
+  2026-12-09: the layout fits 1280x800, and at 1.25x scale (1024x640 logical) it reflows to two columns and scrolls.
+  Needed: a handheld mode (bigger text, chosen automatically under gamescope or on a small screen), controller and
+  keyboard navigation (no QML item takes focus today, so the d-pad does nothing), fullscreen under gamescope, and
+  packaging for SteamOS's read-only system (Flatpak, branch `flatpak-preview`). Under gamescope one app shows at a
+  time, so Shrew is a screen to switch to, not one beside the game. Not yet run on a real Deck.
+- Desktop widgets beyond the Plasma tray. Every widget shows the `sample --panel` reading and never reads hardware
+  itself.
 
 - Test the 0.1.2 native installs on their target distributions, including
   adding the widget to an interactive Plasma panel.

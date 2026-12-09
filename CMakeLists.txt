@@ -1,19 +1,58 @@
 cmake_minimum_required(VERSION 3.20)
-project(Shrew VERSION 0.1.2 LANGUAGES NONE)
+project(Shrew VERSION 0.1.2 LANGUAGES CXX)
 
 set(CMAKE_INSTALL_LIBDIR "lib" CACHE PATH "Object code libraries")
 include(GNUInstallDirs)
 set(SHREW_APP_ID io.github.jc372.shrew)
 file(RELATIVE_PATH SHREW_DATA_FROM_BIN "${CMAKE_INSTALL_FULL_BINDIR}" "${CMAKE_INSTALL_FULL_DATADIR}/shrew")
-set(SHREW_PYTHON "python3" CACHE STRING "Python command the installed launcher runs")
-configure_file(data/shrew.in shrew @ONLY)
-configure_file(src/version.py.in version.py @ONLY)
+file(RELATIVE_PATH SHREW_COLLECTORS_FROM_BIN "${CMAKE_INSTALL_FULL_BINDIR}" "${CMAKE_INSTALL_FULL_LIBEXECDIR}/shrew")
+set(SHREW_PYTHON "python3" CACHE STRING "Python for a script collector put in SHREW_COLLECTORS; Shrew's own need none")
 
-install(PROGRAMS "${CMAKE_CURRENT_BINARY_DIR}/shrew" DESTINATION "${CMAKE_INSTALL_BINDIR}")
-install(FILES src/shrew.py "${CMAKE_CURRENT_BINARY_DIR}/version.py" DESTINATION "${CMAKE_INSTALL_DATADIR}/shrew")
-install(DIRECTORY src/ui src/code DESTINATION "${CMAKE_INSTALL_DATADIR}/shrew"
-    FILES_MATCHING PATTERN "*.py" PATTERN "*.qml" PATTERN "*.js"
-    PATTERN "__pycache__" EXCLUDE)
+# The Linux collectors, in Rust (collectors/). Cargo only rebuilds what changed.
+find_program(CARGO cargo HINTS "$ENV{CARGO_HOME}/bin" "$ENV{HOME}/.cargo/bin" REQUIRED)
+set(SHREW_CARGO_DIR "${CMAKE_CURRENT_BINARY_DIR}/cargo")
+set(SHREW_BUILD_COLLECTORS "${SHREW_CARGO_DIR}/release")
+add_custom_target(collectors ALL
+    COMMAND "${CARGO}" build --release --locked --manifest-path "${CMAKE_CURRENT_SOURCE_DIR}/collectors/Cargo.toml"
+        --target-dir "${SHREW_CARGO_DIR}"
+    USES_TERMINAL VERBATIM)
+
+set(CMAKE_CXX_STANDARD 20)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+find_package(Qt6 6.8 REQUIRED COMPONENTS Gui Qml Quick)
+find_package(Qt6 6.8 QUIET OPTIONAL_COMPONENTS DBus Test)
+qt_standard_project_setup(REQUIRES 6.8)
+
+# The window: everything but main(), so the tests can drive it.
+add_library(shrew_app STATIC src/app/platform.cpp src/app/dashboard.cpp)
+target_include_directories(shrew_app PUBLIC src/app)
+target_link_libraries(shrew_app PUBLIC Qt6::Gui Qt6::Qml Qt6::Quick)
+target_compile_definitions(shrew_app PUBLIC
+    SHREW_VERSION="${PROJECT_VERSION}"
+    SHREW_DATA_FROM_BIN="${SHREW_DATA_FROM_BIN}"
+    SHREW_COLLECTORS_FROM_BIN="${SHREW_COLLECTORS_FROM_BIN}"
+    SHREW_BUILD_COLLECTORS="${SHREW_BUILD_COLLECTORS}"
+    SHREW_SOURCE_DATA="${CMAKE_CURRENT_SOURCE_DIR}/src"
+    SHREW_PYTHON="${SHREW_PYTHON}")
+if(TARGET Qt6::DBus AND NOT WIN32 AND NOT APPLE)
+    target_sources(shrew_app PRIVATE src/app/session.cpp)
+    target_link_libraries(shrew_app PUBLIC Qt6::DBus)
+    target_compile_definitions(shrew_app PUBLIC SHREW_WITH_DBUS)
+endif()
+if(MSVC)
+    target_compile_options(shrew_app PRIVATE /W4)
+else()
+    target_compile_options(shrew_app PRIVATE -Wall -Wextra)
+endif()
+
+add_executable(shrew src/app/main.cpp)
+target_link_libraries(shrew PRIVATE shrew_app)
+add_dependencies(shrew collectors)
+
+install(TARGETS shrew RUNTIME DESTINATION "${CMAKE_INSTALL_BINDIR}")
+install(PROGRAMS "${SHREW_BUILD_COLLECTORS}/sample" "${SHREW_BUILD_COLLECTORS}/diskmap"
+    DESTINATION "${CMAKE_INSTALL_LIBEXECDIR}/shrew")
+install(DIRECTORY src/ui DESTINATION "${CMAKE_INSTALL_DATADIR}/shrew" FILES_MATCHING PATTERN "*.qml" PATTERN "*.js")
 install(DIRECTORY src/fonts DESTINATION "${CMAKE_INSTALL_DATADIR}/shrew")
 install(FILES "data/${SHREW_APP_ID}.desktop" DESTINATION "${CMAKE_INSTALL_DATADIR}/applications")
 install(FILES "data/${SHREW_APP_ID}.metainfo.xml" DESTINATION "${CMAKE_INSTALL_DATADIR}/metainfo")
@@ -33,13 +72,20 @@ endif()
 
 include(CTest)
 if(BUILD_TESTING)
-    find_package(Python3 3.13 REQUIRED COMPONENTS Interpreter)
-    add_test(NAME dashboard-smoke COMMAND "${Python3_EXECUTABLE}"
-        "${CMAKE_CURRENT_SOURCE_DIR}/tests/smoke.py")
-    add_test(NAME themes COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/themes.py")
-    add_test(NAME history COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/history.py")
-    add_test(NAME collectors COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/collectors.py")
-    set_tests_properties(dashboard-smoke themes PROPERTIES TIMEOUT 30
+    if(NOT TARGET Qt6::Test)
+        message(FATAL_ERROR "The tests need Qt Test")
+    endif()
+    foreach(name smoke themes platform)
+        add_executable(test_${name} tests/app/${name}.cpp)
+        target_link_libraries(test_${name} PRIVATE shrew_app Qt6::Test)
+        add_dependencies(test_${name} collectors)
+    endforeach()
+    add_test(NAME dashboard-smoke COMMAND test_smoke)
+    add_test(NAME themes COMMAND test_themes)
+    add_test(NAME platform COMMAND test_platform)
+    add_test(NAME collectors COMMAND "${CARGO}" test --release --locked --quiet
+        --manifest-path "${CMAKE_CURRENT_SOURCE_DIR}/collectors/Cargo.toml" --target-dir "${SHREW_CARGO_DIR}")
+    set_tests_properties(dashboard-smoke themes platform PROPERTIES TIMEOUT 30
         ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software;QT_FORCE_STDERR_LOGGING=1")
     find_program(DESKTOP_FILE_VALIDATE desktop-file-validate)
     if(DESKTOP_FILE_VALIDATE)

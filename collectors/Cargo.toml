@@ -1,0 +1,20 @@
+[package]
+name = "shrew-collectors"
+version = "0.1.2"
+edition = "2021"
+rust-version = "1.85"  # Debian 13's rustc
+license = "MIT"
+description = "Shrew's Linux collectors: short-lived programs that print one JSON reading"
+publish = false
+resolver = "3"  # pick dependency versions that build with rust-version
+
+[dependencies]
+libc = "0.2"
+regex = { version = "1", default-features = false, features = ["std", "perf", "unicode-case", "unicode-perl"] }
+serde_json = { version = "1", features = ["preserve_order"] }
+
+[profile.release]
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true

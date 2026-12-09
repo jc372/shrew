@@ -1,0 +1,586 @@
+#include "dashboard.h"
+#include "platform.h"
+
+#include <QDir>
+#include <QFile>
+#include <QFontDatabase>
+#include <QGuiApplication>
+#include <QIcon>
+#include <QProcess>
+#include <QQmlApplicationEngine>
+#include <QQuickWindow>
+#include <QRegularExpression>
+#include <QScreen>
+#include <QSet>
+#include <QStyleHints>
+#include <QTimer>
+#include <QUrl>
+#include <algorithm>
+
+#if defined(__GLIBC__)
+#include <malloc.h>
+#endif
+
+namespace shrew {
+
+namespace {
+
+// Everything the window remembers between launches.
+const QStringList Options = {
+    QStringLiteral("startPage"), QStringLiteral("lastPage"), QStringLiteral("processView"), QStringLiteral("coreView"),
+    QStringLiteral("sensorView"), QStringLiteral("hiddenSensors"), QStringLiteral("refreshMs"), QStringLiteral("aioEnabled"),
+    QStringLiteral("pumpSensorId"), QStringLiteral("theme"), QStringLiteral("wallpaper"), QStringLiteral("wallpaperPicture"),
+    QStringLiteral("outfit"), QStringLiteral("motion"), QStringLiteral("sortKey"), QStringLiteral("descending"),
+    QStringLiteral("heatmapMetric"), QStringLiteral("batteryHours"), QStringLiteral("pingTarget"), QStringLiteral("pingCount"),
+};
+constexpr int RestAfterMs = 4000;
+constexpr double CpuBudget = 0.06;  // of one core, for the window. Collectors follow the refresh setting, so they don't count.
+
+QString gnomeSetting(const QString &key)
+{
+    QProcess process;
+    process.start(QStringLiteral("gsettings"), {QStringLiteral("get"), QStringLiteral("org.gnome.desktop.interface"), key});
+    if (!process.waitForFinished(2000) || process.exitCode() != 0) {
+        process.kill();
+        return {};
+    }
+    QString text = QString::fromUtf8(process.readAllStandardOutput()).trimmed();
+    if (text.size() >= 2 && text.startsWith(u'\'') && text.endsWith(u'\''))
+        text = text.mid(1, text.size() - 2);
+    return text;
+}
+
+}  // namespace
+
+QQuickWindow *createWindow(QGuiApplication &app, QQmlApplicationEngine &engine)
+{
+    app.setApplicationName(QStringLiteral("Shrew"));
+    app.setApplicationVersion(QStringLiteral(SHREW_VERSION));
+    app.setDesktopFileName(QString::fromLatin1(AppId));
+    QString icon = dataDir() + QStringLiteral("/%1.svg").arg(QLatin1String(AppId));
+    if (!QFile::exists(icon))
+        icon = dataDir() + QStringLiteral("/../data/%1.svg").arg(QLatin1String(AppId));
+    app.setWindowIcon(QIcon(icon));
+
+    if (qEnvironmentVariable("XDG_CURRENT_DESKTOP").contains(QLatin1String("gnome"), Qt::CaseInsensitive)) {
+        static const QRegularExpression fontName(QStringLiteral(R"(^(.+) (\d+)$)"));
+        const auto font = fontName.match(gnomeSetting(QStringLiteral("font-name")));
+        if (font.hasMatch())
+            app.setFont(QFont(font.captured(1), font.captured(2).toInt()));
+        const QString scheme = gnomeSetting(QStringLiteral("color-scheme"));
+        if (scheme == QLatin1String("prefer-dark") || scheme == QLatin1String("prefer-light"))
+            app.styleHints()->setColorScheme(scheme == QLatin1String("prefer-dark") ? Qt::ColorScheme::Dark : Qt::ColorScheme::Light);
+    }
+
+    const QDir fonts(dataDir() + QStringLiteral("/fonts"));
+    for (const QString &file : fonts.entryList({QStringLiteral("*.ttf")}, QDir::Files, QDir::Name))
+        QFontDatabase::addApplicationFont(fonts.filePath(file));
+
+    engine.load(QUrl::fromLocalFile(dataDir() + QStringLiteral("/ui/MonitorWindow.qml")));
+    if (engine.rootObjects().isEmpty())
+        return nullptr;
+    auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().constFirst());
+    if (!window)
+        return nullptr;
+    const QRect screen = app.primaryScreen()->availableGeometry();
+    window->resize(std::min(window->width(), screen.width()), std::min(window->height(), screen.height()));
+    return window;
+}
+
+Dashboard::Dashboard(QQmlApplicationEngine *engine, QQuickWindow *window, QObject *parent)
+    : QObject(parent), settings(QStringLiteral("jc372"), QStringLiteral("Shrew Standalone")), m_engine(engine), m_window(window)
+{
+    QJSEngine::setObjectOwnership(window, QJSEngine::CppOwnership);  // the engine's garbage collector must not take it
+    m_js = engine->newQObject(window);
+    m_clock.start();
+    for (const QString &key : Options) {
+        const QVariant saved = settings.value(key);
+        if (!saved.isValid())
+            continue;
+        const QJSValue value = parse(saved.toString().toUtf8());
+        if (!value.isError())
+            m_js.setProperty(key, value);
+    }
+
+    const QJSValue size = parse(settings.value(QStringLiteral("windowSize")).toString().toUtf8());
+    if (size.isArray() && size.property(QStringLiteral("length")).toInt() == 2) {
+        const QRect screen = window->screen()->availableGeometry();
+        window->resize(std::min(size.property(0).toInt(), screen.width()), std::min(size.property(1).toInt(), screen.height()));
+    }
+    if (settings.value(QStringLiteral("windowMaximized")).toString() == QLatin1String("true"))
+        window->showMaximized();
+    else
+        window->show();
+
+    connect(window, SIGNAL(optionChanged(QString,QVariant)), this, SLOT(saveOption(QString,QVariant)));
+    connect(window, SIGNAL(scanDirectory(QString)), this, SLOT(scan(QString)));
+    connect(window, SIGNAL(pageChanged()), this, SLOT(pageChanged()));
+    connect(window, SIGNAL(pausedChanged()), this, SLOT(pauseChanged()));
+    connect(window, SIGNAL(batteryHoursChanged()), this, SLOT(battery()));
+    connect(window, SIGNAL(refreshMsChanged()), this, SLOT(setInterval()));
+    connect(window, SIGNAL(startPing()), this, SLOT(startPing()));
+    connect(window, SIGNAL(stopPing()), this, SLOT(stopPing()));
+
+    liveTimer = new QTimer(this);
+    liveTimer->setInterval(property("refreshMs").toInt());
+    connect(liveTimer, &QTimer::timeout, this, &Dashboard::sample);
+    liveTimer->start();
+    m_sensorTimer = new QTimer(this);
+    m_sensorTimer->setInterval(15000);
+    connect(m_sensorTimer, &QTimer::timeout, this, &Dashboard::sensors);
+    m_sensorTimer->start();
+    m_sizeTimer = new QTimer(this);
+    m_sizeTimer->setSingleShot(true);
+    m_sizeTimer->setInterval(800);
+    connect(m_sizeTimer, &QTimer::timeout, this, &Dashboard::saveSize);
+    auto later = [this] { m_sizeTimer->start(); };
+    connect(window, &QWindow::widthChanged, this, later);
+    connect(window, &QWindow::heightChanged, this, later);
+    connect(window, &QWindow::visibilityChanged, this, later);
+
+    // Wayland doesn't tell apps they're minimized, only that they're no longer exposed.
+    m_restTimer = new QTimer(this);
+    m_restTimer->setSingleShot(true);
+    m_restTimer->setInterval(RestAfterMs);
+    connect(m_restTimer, &QTimer::timeout, this, &Dashboard::rest);
+    window->installEventFilter(this);
+    pulseTimer = new QTimer(this);
+    pulseTimer->setInterval(1000);
+    connect(pulseTimer, &QTimer::timeout, this, &Dashboard::pulse);
+    pulseTimer->start();
+    m_budgetTimer = new QTimer(this);
+    m_budgetTimer->setInterval(5000);
+    connect(m_budgetTimer, &QTimer::timeout, this, &Dashboard::keepBudget);
+    m_budgetTimer->start();
+    refreshDashboard();
+}
+
+Dashboard::~Dashboard()
+{
+    for (QProcess *process : std::as_const(jobs)) {
+        process->disconnect(this);
+        process->kill();
+        process->waitForFinished(300);
+    }
+    if (ping) {
+        ping->disconnect(this);
+        ping->kill();
+        ping->waitForFinished(300);
+    }
+}
+
+QVariant Dashboard::property(const char *name) const
+{
+    return m_window->property(name);
+}
+
+bool Dashboard::eventFilter(QObject *watched, QEvent *event)
+{
+    if (event->type() == QEvent::Expose) {
+        auto *window = qobject_cast<QWindow *>(watched);
+        if (window && !window->isExposed()) {
+            m_restTimer->start();
+        } else {
+            m_restTimer->stop();
+            if (property("resting").toBool())
+                wake();
+        }
+    }
+    return false;
+}
+
+void Dashboard::rest()
+{
+    // Out of sight: drop the pages, scenes and caches, and only keep the charts' history going.
+    m_window->setProperty("resting", true);
+    m_window->setProperty("cpuNow", -1);  // don't come back in an old mood
+    m_window->setProperty("sustainedCpu", 0);
+    liveTimer->setInterval(std::max(5000, property("refreshMs").toInt()));
+    QTimer::singleShot(500, this, &Dashboard::trim);
+}
+
+void Dashboard::trim()
+{
+    if (!property("resting").toBool())
+        return;
+    m_window->releaseResources();
+    m_engine->collectGarbage();
+    m_engine->trimComponentCache();
+#if defined(__GLIBC__)
+    malloc_trim(0);
+#endif
+}
+
+void Dashboard::wake()
+{
+    m_window->setProperty("resting", false);
+    setInterval();
+    refreshDashboard();
+}
+
+void Dashboard::pulse()
+{
+    // The CPU load that drives the animation, apart from the refresh setting.
+    if (!m_window->isVisible() || property("resting").toBool() || property("paused").toBool()) {
+        cpuTimes.reset();
+        loads.clear();
+        return;
+    }
+    QFile stat(QStringLiteral("/proc/stat"));
+    if (!stat.open(QIODevice::ReadOnly | QIODevice::Text))
+        return;  // no /proc: the sample's own counters drive the animation instead
+    const QStringList cells = QString::fromLatin1(stat.readLine()).split(u' ', Qt::SkipEmptyParts);
+    if (cells.size() < 9)
+        return;
+    double total = 0;
+    for (int index = 1; index <= 8; ++index)
+        total += cells[index].toDouble();
+    countCpu(total, cells[4].toDouble() + cells[5].toDouble());  // all, idle and I/O wait
+}
+
+void Dashboard::countCpu(double total, double idle)
+{
+    if (cpuTimes && total > cpuTimes->first) {
+        const double share = (idle - cpuTimes->second) / (total - cpuTimes->first);
+        feel(100 * std::clamp(1 - share, 0.0, 1.0));
+    }
+    cpuTimes = std::pair{total, idle};
+}
+
+void Dashboard::feel(double load)
+{
+    loads.append(load);
+    while (loads.size() > 6)
+        loads.removeFirst();
+    const auto recent = loads.mid(std::max<qsizetype>(0, loads.size() - 3));
+    double recentSum = 0, sum = 0;
+    for (double value : recent)
+        recentSum += value;
+    for (double value : std::as_const(loads))
+        sum += value;
+    m_window->setProperty("cpuNow", recentSum / recent.size());
+    m_window->setProperty("sustainedCpu", loads.size() == 6 ? sum / 6 : 0);
+}
+
+void Dashboard::keepBudget()
+{
+    // Slow the animation down when the window uses too much CPU, and speed it up again when there's room.
+    const double used = processCpuSeconds();
+    const double now = m_clock.nsecsElapsed() / 1e9;
+    const int strain = property("strain").toInt();
+    if (strain == 4) {  // stopped: try again after a minute
+        if (++m_stoppedChecks >= 12)
+            m_window->setProperty("strain", 3);
+    } else if (m_cpuUsed && property("moving").toBool()) {
+        m_stoppedChecks = 0;
+        const double share = (used - m_cpuUsed->first) / (now - m_cpuUsed->second);
+        if (share > CpuBudget)
+            m_window->setProperty("strain", std::min(4, strain + 1));
+        else if (share < CpuBudget / 2 && strain)
+            m_window->setProperty("strain", strain - 1);
+    }
+    m_cpuUsed = std::pair{used, now};
+}
+
+void Dashboard::saveSize()
+{
+    const Qt::WindowStates state = m_window->windowStates();
+    const bool normal = !(state & (Qt::WindowMinimized | Qt::WindowMaximized | Qt::WindowFullScreen));
+    if (normal) {
+        QJSValue size = m_engine->newArray(2);
+        size.setProperty(0, m_window->width());
+        size.setProperty(1, m_window->height());
+        saveJson(QStringLiteral("windowSize"), size);
+    }
+    if (normal || state == Qt::WindowMaximized)
+        saveJson(QStringLiteral("windowMaximized"), QJSValue(state == Qt::WindowMaximized));
+}
+
+QJSValue Dashboard::parse(const QByteArray &json)
+{
+    if (json.trimmed().isEmpty())
+        return m_engine->newErrorObject(QJSValue::SyntaxError, QStringLiteral("empty"));
+    // JSON.parse, not evaluate: collector output is data and must never run as code.
+    QJSValue result = m_engine->globalObject().property(QStringLiteral("JSON")).property(QStringLiteral("parse"))
+                          .call({QJSValue(QString::fromUtf8(json))});
+    return result;
+}
+
+QJSValue Dashboard::call(const QString &method, const QJSValueList &arguments)
+{
+    return m_js.property(method).callWithInstance(m_js, arguments);
+}
+
+void Dashboard::set(const QString &name, const QJSValue &value)
+{
+    m_js.setProperty(name, value);
+}
+
+void Dashboard::saveOption(const QString &name, const QVariant &value)
+{
+    const QJSValue script = value.metaType() == QMetaType::fromType<QJSValue>() ? value.value<QJSValue>()
+                                                                                 : m_engine->toScriptValue(value);
+    saveJson(name, script);
+}
+
+void Dashboard::saveJson(const QString &name, const QJSValue &value)
+{
+    const QString text = m_engine->globalObject().property(QStringLiteral("JSON")).property(QStringLiteral("stringify"))
+                             .call({value}).toString();
+    if (settings.value(name).toString() != text) {
+        settings.setValue(name, text);
+        settings.sync();  // now, not at exit: a freeze shouldn't lose a preference
+    }
+}
+
+void Dashboard::run(const QString &key, const QStringList &arguments, Receive receive, Failure failure, bool disk)
+{
+    if (jobs.contains(key))
+        return;
+    const auto command = collectorCommand(disk ? QStringLiteral("diskmap") : QStringLiteral("sample"), collectorDir());
+    if (!command) {
+        if (failure)
+            failure();
+        return;
+    }
+    auto *process = new QProcess(this);
+    jobs.insert(key, process);
+    // Stop a collector that hangs, on every system.
+    auto *limit = new QTimer(process);
+    limit->setSingleShot(true);
+    connect(limit, &QTimer::timeout, process, &QProcess::kill);
+
+    connect(process, &QProcess::finished, this, [=, this](int exitCode, QProcess::ExitStatus status) {
+        limit->stop();
+        const QByteArray output = process->readAllStandardOutput();
+        if (jobs.value(key) == process)
+            jobs.remove(key);
+        process->deleteLater();
+        const QJSValue data = parse(output);
+        if (data.isError()) {
+            if (failure)
+                failure();
+            return;
+        }
+        if ((exitCode == 0 && status == QProcess::NormalExit) || disk)
+            receive(data);
+        else if (failure)
+            failure();
+    });
+    connect(process, &QProcess::errorOccurred, this, [=, this](QProcess::ProcessError error) {
+        if (error != QProcess::FailedToStart)
+            return;
+        limit->stop();
+        if (jobs.value(key) == process)
+            jobs.remove(key);
+        process->deleteLater();
+        if (failure)
+            failure();
+    });
+    process->start(command->program, command->arguments + arguments);
+    limit->start(CollectorSeconds * 1000);
+}
+
+void Dashboard::sample()
+{
+    if (!m_window->isVisible() || property("paused").toBool())
+        return;
+    QStringList arguments = {QStringLiteral("--graphics"), QStringLiteral("--track")};
+    const bool resting = property("resting").toBool();
+    const int page = property("page").toInt();
+    if (!resting && property("needsDetails").toBool())
+        arguments << QStringLiteral("--details");
+    if (!resting && page == property("networkPage").toInt())
+        arguments << QStringLiteral("--apps");
+    if (!resting && (page == property("overviewPage").toInt() || page == property("networkPage").toInt()))
+        arguments << QStringLiteral("--wifi");
+    // Listing every process is the most expensive reading, so only the page that shows them asks.
+    if (!resting && page == property("processesPage").toInt())
+        arguments << QStringLiteral("--process-gpu");
+    else
+        arguments << QStringLiteral("--quick");
+
+    run(QStringLiteral("live"), arguments, [this](const QJSValue &data) {
+        const QJSValue counters = data.property(QStringLiteral("cpu")).property(QStringLiteral("cpu"));
+        if (!QFile::exists(QStringLiteral("/proc/stat")) && counters.isArray())
+            countCpu(counters.property(0).toNumber(), counters.property(1).toNumber());
+        if (m_window->isVisible() && !property("paused").toBool()) {
+            const QJSValue result = call(QStringLiteral("acceptSample"), {data});
+            if (result.isError())
+                qWarning("acceptSample: %s", qPrintable(result.toString()));
+            set(QStringLiteral("sampleFailed"), false);
+        }
+    }, [this] { set(QStringLiteral("sampleFailed"), true); });
+}
+
+void Dashboard::open(const QString &token)
+{
+    if (!token.isEmpty())
+        qputenv("XDG_ACTIVATION_TOKEN", token.toUtf8());  // lets the compositor raise the window for the click that asked
+    if (m_window->windowStates() & Qt::WindowMinimized)
+        m_window->showNormal();
+    m_window->raise();
+    m_window->requestActivate();
+}
+
+void Dashboard::refreshDashboard()
+{
+    run(QStringLiteral("system"), {QStringLiteral("--system")}, [this](const QJSValue &data) { set(QStringLiteral("system"), data); });
+    pageChanged();
+    sensors();
+}
+
+void Dashboard::battery()
+{
+    const int hours = property("batteryHours").toInt();
+    run(QStringLiteral("battery"), {QStringLiteral("--battery"), QString::number(hours)}, [this, hours](const QJSValue &data) {
+        set(QStringLiteral("batteryStats"), data);
+        if (hours != property("batteryHours").toInt())
+            battery();
+    });
+}
+
+void Dashboard::sensors()
+{
+    if (m_window->isVisible() && !property("paused").toBool() && !property("resting").toBool()) {
+        fans();
+        battery();
+    }
+}
+
+void Dashboard::fans()
+{
+    auto receive = [this](const QJSValue &data) {
+        if (!property("paused").toBool())
+            set(QStringLiteral("fans"), data);
+    };
+    run(QStringLiteral("fans"), {QStringLiteral("--fans")}, receive, [this, receive] { receive(m_engine->newArray()); });
+}
+
+void Dashboard::stopPing()
+{
+    QProcess *process = ping;
+    ping = nullptr;
+    m_window->setProperty("pingRunning", false);
+    if (process) {
+        process->kill();
+        process->waitForFinished(300);
+        process->deleteLater();
+    }
+}
+
+void Dashboard::startPing()
+{
+    // A short run the user asked for, one packet a second. Never repeats by itself: servers block endless pings.
+    stopPing();
+    call(QStringLiteral("clearPings"));
+    const QString target = property("pingTarget").toString();
+    if (target == QLatin1String("off"))
+        return;
+    const QString host = target == QLatin1String("router") ? router()
+        : target == QLatin1String("cloudflare")            ? QStringLiteral("1.1.1.1")
+        : target == QLatin1String("google")                ? QStringLiteral("8.8.8.8")
+                                                           : QString();
+    if (host.isEmpty()) {
+        set(QStringLiteral("pingProblem"), QStringLiteral("offline"));
+        return;
+    }
+    int count = property("pingCount").toInt();
+    if (count != 10 && count != 30 && count != 60)
+        count = 10;
+    auto *process = new QProcess(this);
+    ping = process;
+    QProcessEnvironment environment = QProcessEnvironment::systemEnvironment();
+    environment.insert(QStringLiteral("LC_ALL"), QStringLiteral("C"));
+    process->setProcessEnvironment(environment);
+    auto seen = std::make_shared<QSet<int>>();
+
+    auto receive = [this, process, seen] {
+        while (ping == process && process->canReadLine()) {
+            const auto reply = pingReply(QString::fromUtf8(process->readLine()));
+            if (!reply)
+                continue;
+            seen->insert(reply->number);
+            call(QStringLiteral("acceptPing"), {reply->number, reply->ms ? QJSValue(*reply->ms) : QJSValue(QJSValue::NullValue)});
+        }
+    };
+    connect(process, &QProcess::readyReadStandardOutput, this, receive);
+    connect(process, &QProcess::finished, this, [this, process, seen, count, receive](int code, QProcess::ExitStatus) {
+        if (ping != process)
+            return;
+        receive();
+        if (code > 1 && seen->isEmpty()) {
+            set(QStringLiteral("pingProblem"), QStringLiteral("offline"));
+        } else if (code <= 1) {
+            for (int number = 1; number <= count; ++number)  // ping doesn't report a lost last packet
+                if (!seen->contains(number))
+                    call(QStringLiteral("acceptPing"), {number, QJSValue(QJSValue::NullValue)});
+        }
+        ping = nullptr;
+        m_window->setProperty("pingRunning", false);
+        process->deleteLater();
+    });
+    connect(process, &QProcess::errorOccurred, this, [this, process](QProcess::ProcessError error) {
+        if (ping == process && error == QProcess::FailedToStart) {
+            set(QStringLiteral("pingProblem"), QStringLiteral("missing"));
+            stopPing();
+        }
+    });
+    m_window->setProperty("pingRunning", true);
+    process->start(QStringLiteral("ping"), {QStringLiteral("-n"), QStringLiteral("-O"), QStringLiteral("-i"), QStringLiteral("1"),
+                                            QStringLiteral("-W"), QStringLiteral("2"), QStringLiteral("-c"), QString::number(count), host});
+}
+
+void Dashboard::setInterval()
+{
+    liveTimer->setInterval(property("refreshMs").toInt());
+}
+
+void Dashboard::pageChanged()
+{
+    sample();
+    const int page = property("page").toInt();
+    if (page == property("aioPage").toInt() && !property("paused").toBool())
+        fans();
+    if (page == property("storagePage").toInt()) {
+        run(QStringLiteral("smart"), {QStringLiteral("--smart")}, [this](const QJSValue &data) { set(QStringLiteral("smart"), data); });
+        run(QStringLiteral("drive-log"), {QStringLiteral("--drive-log")},
+            [this](const QJSValue &data) { set(QStringLiteral("driveLog"), data); });
+    }
+}
+
+void Dashboard::pauseChanged()
+{
+    call(QStringLiteral("resetBaseline"));
+    if (property("paused").toBool())
+        stopPing();
+    sample();
+    sensors();
+}
+
+void Dashboard::scan(const QString &path)
+{
+    run(QStringLiteral("scan"), {path}, [this](const QJSValue &data) { call(QStringLiteral("showDiskResult"), {data}); },
+        [this] {
+            QJSValue error = m_engine->newObject();
+            error.setProperty(QStringLiteral("error"), QStringLiteral("The folder scan did not finish."));
+            call(QStringLiteral("showDiskResult"), {error});
+        },
+        true);
+}
+
+void Dashboard::close()
+{
+    stopPing();
+    liveTimer->stop();
+    m_sensorTimer->stop();
+    m_budgetTimer->stop();
+    pulseTimer->stop();
+    m_restTimer->stop();
+    if (m_sizeTimer->isActive()) {
+        m_sizeTimer->stop();
+        saveSize();
+    }
+}
+
+}  // namespace shrew

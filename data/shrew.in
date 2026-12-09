@@ -1,9 +1,0 @@
-#!/bin/sh
-set -eu
-bin_dir=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
-share="$bin_dir/@SHREW_DATA_FROM_BIN@"
-# The tray asks for a reading every few seconds: skip Qt and everything else it doesn't need.
-if [ "${1:-}" = --panel ]; then
-    exec timeout -k 2s 12s "@SHREW_PYTHON@" -S "$share/code/panel.py"
-fi
-exec "@SHREW_PYTHON@" "$share/shrew.py" "$@"
