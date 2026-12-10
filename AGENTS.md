@@ -23,7 +23,7 @@ context and read [project state](docs/STATE.md) before changing it.
   modify its copies automatically.
 - One install provides the app and its Plasma tray widget (`plasma/`). The widget only reads from and opens
   the app, through `shrew --panel`, which must not import Qt. The retired widget is the separate one in `jc372/widgets`.
-- Scenes move only through `sceneClock` (20 fps, 8 on battery; stopped when hidden, paused, or turned off).
+- Scenes move only through `sceneClock` (20 fps; on battery still by default, the `motion` option `battery`, or 8 fps when set to on; stopped when hidden, paused, or turned off). Any motion keeps the display and GPU awake, which on the A16 can cost more than the window's own CPU.
   Its speed and the rage come from `pulse` in `shrew.py`, once a second, never from the refresh setting.
   `keep_budget` slows it when the window, without its collectors, uses over 6% of one core. A monitor must not top its own
   process list: measure the window and its collectors before and after adding anything that runs per sample or frame.

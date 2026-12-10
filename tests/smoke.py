@@ -104,9 +104,16 @@ def main():
             window.setProperty('page', window.property('aioPage'))
             assert 'today' in dashboard.js_window.property('history').toVariant()
 
-            # Moving animations: on by default, and off really stops the clock.
+            # Moving animations: still on battery by default, moving on a charger or when set to on, and off really
+            # stops the clock.
             window.setProperty('paused', False)
-            assert window.property('motion') == 'on' and window.property('moving')
+            assert window.property('motion') == 'battery'
+            for discharging in (True, False):
+                window.setProperty('snapshot', {'batteryNow': {'percentage': 50, 'onBattery': discharging}})
+                assert window.property('moving') == (not discharging)
+            window.setProperty('snapshot', {'batteryNow': {'percentage': 50, 'onBattery': True}})
+            dashboard.call('setOption', 'motion', 'on')
+            assert window.property('moving')
             dashboard.call('setOption', 'motion', 'off')
             clock = window.property('sceneClock')
             QTest.qWait(300)
