@@ -37,7 +37,7 @@ App-menu launch and ARM64 native package installation remain unverified for
 
 ## In flight
 
-- Branch `power-detail` (2026-12-10, not merged): the Power page shows what keeps the hardware awake. "What's
+- Branch `power-detail` (merged to `main` 2026-12-10; not yet in a release): the Power page shows what keeps the hardware awake. "What's
   keeping it busy" lists the screen's brightness and refresh rate, each CPU cluster's average clock and time asleep,
   the GPU's time above its lowest clock, memory and cache clocks (devfreq), and network traffic, each from the
   difference between two samples. "Busiest apps" groups processes by name with CPU and GPU (DRM fdinfo) shares. Under
