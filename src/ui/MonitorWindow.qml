@@ -2876,7 +2876,7 @@ ApplicationWindow {
                                 {title: qsTr("What's keeping it busy"), apps: false,
                                     info: qsTr("How hard each part worked since the last sample: CPU clusters by average clock and time asleep, graphics by time above its lowest clock, memory and cache by average clock. Faster clocks and less sleep cost more power. Nothing here measures each part's watts; only the battery's total is measured.")},
                                 {title: qsTr("Busiest apps"), apps: true,
-                                    info: qsTr("Apps keeping the processor or graphics awake since the last sample, with all of an app's processes together. CPU is a share of one core. GPU time shows for your own apps only.")}
+                                    info: qsTr("Apps keeping the processor or graphics awake since the last sample, with all of an app's processes together. CPU is a share of the whole processor, all its cores, as on Processes. GPU time shows for your own apps only.")}
                             ]
                             Panel {
                                 id: powerList
@@ -2915,7 +2915,7 @@ ApplicationWindow {
                                                 horizontalAlignment: Text.AlignRight
                                                 textFormat: Text.PlainText
                                                 color: monitor.ink
-                                                text: !parent.row ? "" : powerList.modelData.apps ? qsTr("CPU %1").arg(monitor.usageShare(parent.row.cpu)) : parent.row.value
+                                                text: !parent.row ? "" : powerList.modelData.apps ? qsTr("CPU %1").arg(monitor.usageShare(monitor.wholeCpu(parent.row.cpu))) : parent.row.value
                                             }
                                             Caption {
                                                 Layout.preferredWidth: 90
