@@ -2782,74 +2782,6 @@ ApplicationWindow {
                         }
                     }
 
-                    SectionTitle { text: qsTr("What's keeping it busy") }
-                    Panel {
-                        implicitHeight: partList.implicitHeight + 24
-                        ColumnLayout {
-                            id: partList
-                            anchors.left: parent.left
-                            anchors.right: parent.right
-                            anchors.top: parent.top
-                            anchors.margins: 12
-                            spacing: 7
-                            Repeater {
-                                model: monitor.powerParts
-                                RowLayout {
-                                    required property var modelData
-                                    Layout.fillWidth: true
-                                    spacing: 12
-                                    Label { text: modelData.label; color: monitor.ink; textFormat: Text.PlainText; elide: Text.ElideRight; Layout.preferredWidth: 130 }
-                                    Meter {
-                                        Layout.fillWidth: true
-                                        fraction: modelData.fraction
-                                        fillColor: modelData.fraction > 0.6 ? monitor.heatYellow : monitor.mint
-                                    }
-                                    Label { text: modelData.value; color: monitor.ink; textFormat: Text.PlainText; horizontalAlignment: Text.AlignRight; Layout.preferredWidth: 190 }
-                                    Caption { text: modelData.note; horizontalAlignment: Text.AlignRight; Layout.preferredWidth: 96 }
-                                }
-                            }
-                            Caption {
-                                Layout.fillWidth: true
-                                wrapMode: Text.Wrap
-                                text: !monitor.powerParts.length ? qsTr("Measuring…")
-                                    : qsTr("How hard each part is working since the last sample. Faster clocks and less sleep cost more power, but nothing here measures each part's watts: only the battery's total is measured.")
-                            }
-                        }
-                    }
-                    SectionTitle { text: qsTr("Busiest apps") }
-                    Panel {
-                        implicitHeight: busyApps.implicitHeight + 24
-                        ColumnLayout {
-                            id: busyApps
-                            anchors.left: parent.left
-                            anchors.right: parent.right
-                            anchors.top: parent.top
-                            anchors.margins: 12
-                            spacing: 7
-                            Repeater {
-                                model: monitor.powerApps
-                                RowLayout {
-                                    required property var modelData
-                                    Layout.fillWidth: true
-                                    spacing: 12
-                                    Label { text: modelData.name; color: monitor.ink; textFormat: Text.PlainText; elide: Text.ElideRight; Layout.preferredWidth: 170 }
-                                    Meter {
-                                        Layout.fillWidth: true
-                                        fraction: (modelData.cpu + modelData.gpu) / Math.max(1, monitor.powerApps[0].cpu + monitor.powerApps[0].gpu)
-                                        fillColor: monitor.amber
-                                    }
-                                    Label { text: qsTr("CPU %1").arg(monitor.usageShare(modelData.cpu)); color: monitor.ink; horizontalAlignment: Text.AlignRight; Layout.preferredWidth: 96 }
-                                    Label { text: qsTr("GPU %1").arg(monitor.usageShare(modelData.gpu)); color: monitor.ink; horizontalAlignment: Text.AlignRight; Layout.preferredWidth: 96 }
-                                }
-                            }
-                            Caption {
-                                Layout.fillWidth: true
-                                wrapMode: Text.Wrap
-                                text: !monitor.powerApps.length ? qsTr("Measuring…")
-                                    : qsTr("Apps keeping the processor or graphics awake, with all of an app's processes together. CPU is a share of one core; GPU time shows for your own apps only.")
-                            }
-                        }
-                    }
                     GridLayout {
                         Layout.fillWidth: true
                         columns: monitor.room >= 900 ? 3 : 2
@@ -2902,6 +2834,74 @@ ApplicationWindow {
                                 label: modelData.label
                                 value: modelData.value
                                 note: modelData.note || ""
+                            }
+                        }
+                    }
+                    SectionTitle { text: qsTr("What's keeping it busy") }
+                    Panel {
+                        implicitHeight: partList.implicitHeight + 24
+                        ColumnLayout {
+                            id: partList
+                            anchors.left: parent.left
+                            anchors.right: parent.right
+                            anchors.top: parent.top
+                            anchors.margins: 12
+                            spacing: 7
+                            Repeater {
+                                // A count, not the array: rows are kept between samples and only their values
+                                // change, so the bars glide instead of being rebuilt from empty.
+                                model: monitor.powerParts.length
+                                RowLayout {
+                                    required property int index
+                                    readonly property var modelData: monitor.powerParts[index] || ({label: "", value: "", note: "", fraction: 0})
+                                    Layout.fillWidth: true
+                                    spacing: 12
+                                    Label { text: modelData.label; color: monitor.ink; textFormat: Text.PlainText; elide: Text.ElideRight; Layout.preferredWidth: 130 }
+                                    Meter {
+                                        Layout.fillWidth: true
+                                        fraction: modelData.fraction
+                                        fillColor: modelData.fraction > 0.6 ? monitor.heatYellow : monitor.mint
+                                    }
+                                    Label { text: modelData.value; color: monitor.ink; textFormat: Text.PlainText; horizontalAlignment: Text.AlignRight; Layout.preferredWidth: 190 }
+                                    Caption { text: modelData.note; horizontalAlignment: Text.AlignRight; Layout.preferredWidth: 96 }
+                                }
+                            }
+                            Caption {
+                                Layout.fillWidth: true
+                                wrapMode: Text.Wrap
+                                text: !monitor.powerParts.length ? qsTr("Measuring…")
+                                    : qsTr("How hard each part is working since the last sample. Faster clocks and less sleep cost more power, but nothing here measures each part's watts: only the battery's total is measured.")
+                            }
+                        }
+                    }
+                    SectionTitle { text: qsTr("Busiest apps") }
+                    Panel {
+                        implicitHeight: busyApps.implicitHeight + 24
+                        ColumnLayout {
+                            id: busyApps
+                            anchors.left: parent.left
+                            anchors.right: parent.right
+                            anchors.top: parent.top
+                            anchors.margins: 12
+                            spacing: 7
+                            Repeater {
+                                model: monitor.powerApps.length
+                                RowLayout {
+                                    required property int index
+                                    readonly property var modelData: monitor.powerApps[index] || ({name: "", cpu: 0, gpu: 0})
+                                    Layout.fillWidth: true
+                                    spacing: 12
+                                    // No bar: scaled to the busiest app, one using 5% would fill it.
+                                    Label { text: modelData.name; color: monitor.ink; textFormat: Text.PlainText; elide: Text.ElideRight; Layout.fillWidth: true }
+                                    Label { text: qsTr("CPU %1").arg(monitor.usageShare(modelData.cpu)); color: monitor.ink; horizontalAlignment: Text.AlignRight; Layout.preferredWidth: 96 }
+                                    Label { text: qsTr("GPU %1").arg(monitor.usageShare(modelData.gpu)); color: monitor.ink; horizontalAlignment: Text.AlignRight; Layout.preferredWidth: 96 }
+                                }
+                            }
+                            Caption {
+                                Layout.fillWidth: true
+                                wrapMode: Text.Wrap
+                                text: !monitor.powerApps.length ? qsTr("Measuring…")
+                                    : qsTr("Apps keeping the processor or graphics awake, with all of an app's processes together. CPU is a share of one core; GPU time shows for your own apps only.")
                             }
                         }
                     }
