@@ -356,6 +356,106 @@ ApplicationWindow {
         // rather than shown next to the readings.
         {label: qsTr("Battery model"), value: battery.name ? String(battery.name) : ""}
     ].filter(reading => reading.value !== "")
+    // What keeps the hardware awake, from the power page's samples. No sensor here measures each part's watts:
+    // the battery's total is the only one, so apps and parts are ranked by how busy they are, not by watts.
+    property var powerApps: []
+    property var powerParts: []
+    // [[seconds, Wh]] while discharging: the battery's stored energy, for an average that doesn't lag or jump.
+    // Batteries count energy in steps (12 mWh on the A16) and can hold one for several seconds, so it needs a
+    // minute or more; no drop at all means a stalled reading, not a laptop drawing nothing.
+    property var energyLog: []
+    readonly property var energyAverage: {
+        const span = energyLog.length > 1 ? energyLog[energyLog.length - 1][0] - energyLog[0][0] : 0
+        const used = span ? energyLog[0][1] - energyLog[energyLog.length - 1][1] : 0
+        return span >= 60 && used > 0 ? {watts: used * 3600 / span, seconds: span} : null
+    }
+    function clockText(mhz) {
+        return mhz === null || mhz === undefined ? "—" : mhz >= 1000 ? (mhz / 1000).toFixed(2) + " GHz" : mhz.toFixed(0) + " MHz"
+    }
+    // How far up its clock range a part ran: 0 at its lowest clock, 1 at its highest.
+    function clockFraction(clock, residency) {
+        if (clock === null || !residency || residency.length < 2)
+            return 0
+        const low = residency[0][0], high = residency[residency.length - 1][0]
+        return high > low ? Math.max(0, Math.min(1, (clock - low) / (high - low))) : 0
+    }
+    // Average clock from the ms spent at each clock between two samples.
+    function averageClock(recent) {
+        const time = recent ? recent.reduce((sum, row) => sum + row[1], 0) : 0
+        return time > 0 ? recent.reduce((sum, row) => sum + row[0] * row[1], 0) / time : null
+    }
+    function noteEnergy(next) {
+        const live = next.batteryNow || {}
+        const last = energyLog.length ? energyLog[energyLog.length - 1] : null
+        if (live.state !== "Discharging" || !(live.energy > 0) || (last && live.energy > last[1])) {
+            energyLog = []
+            return
+        }
+        energyLog = energyLog.concat([[next.time, live.energy]]).filter(row => next.time - row[0] <= 180)
+    }
+    function notePower(next, old, seconds) {
+        const parts = next.powerParts
+        if (!parts) {
+            powerApps = []
+            powerParts = []
+            return
+        }
+        const apps = {}
+        for (const row of processRows) {
+            if (row.cpu === null && row.gpu === null)
+                continue
+            const app = apps[row.name] = apps[row.name] || {name: row.name, cpu: 0, gpu: 0, processes: 0}
+            app.cpu += row.cpu || 0
+            app.gpu += row.gpu || 0
+            app.processes += 1
+        }
+        powerApps = Object.values(apps).filter(app => app.cpu + app.gpu >= 0.05)
+            .sort((a, b) => b.cpu + b.gpu - a.cpu - a.gpu || a.name.localeCompare(b.name)).slice(0, 10)
+
+        const before = old && old.powerParts
+        const rows = []
+        if (parts.backlight !== null && parts.backlight !== undefined) {
+            const hertz = monitor.screen ? monitor.screen.refreshRate : 0
+            rows.push({label: qsTr("Screen"), value: qsTr("%1% brightness").arg(parts.backlight.toFixed(0)),
+                note: hertz > 0 ? qsTr("%1 Hz").arg(Math.round(hertz)) : "", fraction: parts.backlight / 100})
+        }
+        if (!before || seconds <= 0) {
+            powerParts = rows
+            return
+        }
+        const oldClusters = new Map((before.clusters || []).map(row => [row.name, row]))
+        for (const cluster of parts.clusters || []) {
+            const earlier = oldClusters.get(cluster.name)
+            const recent = earlier ? residencyDelta(cluster.residency, earlier.residency) : null
+            const clock = averageClock(recent)
+            const asleep = earlier && cluster.cpus.length && cluster.idle > 0
+                ? Math.min(100, Math.max(0, 100 * (cluster.idle - earlier.idle) / (seconds * 1e6 * cluster.cpus.length))) : null
+            rows.push({label: cluster.cpus.length ? qsTr("CPUs %1–%2").arg(cluster.cpus[0]).arg(cluster.cpus[cluster.cpus.length - 1])
+                    : qsTr("CPUs"),
+                value: clock === null ? clockText(cluster.clock) : qsTr("%1 average").arg(clockText(clock)),
+                note: asleep === null ? "" : qsTr("%1% asleep").arg(asleep.toFixed(0)),
+                fraction: clockFraction(clock, cluster.residency)})
+        }
+        for (const gpu of graphics) {
+            const active = ((graphicsTrends[gpu.id] || {}).active || []).slice(-1)[0]
+            if (active !== undefined && active !== null)
+                rows.push({label: qsTr("Graphics"), value: qsTr("%1 above its lowest clock").arg(percent(active)),
+                    note: gpu.clock ? clockText(gpu.clock) : "", fraction: active / 100})
+        }
+        const oldBuses = new Map((before.buses || []).map(row => [row.name, row]))
+        for (const bus of parts.buses || []) {
+            const earlier = oldBuses.get(bus.name)
+            const clock = averageClock(earlier ? residencyDelta(bus.residency, earlier.residency) : null)
+            const top = bus.residency[bus.residency.length - 1][0]
+            rows.push({label: bus.label, value: clock === null ? clockText(bus.clock) : qsTr("%1 average").arg(clockText(clock)),
+                note: qsTr("up to %1").arg(clockText(top)), fraction: clockFraction(clock, bus.residency)})
+        }
+        const down = total(networkRows, "down"), up = total(networkRows, "up")
+        if (down !== null || up !== null)
+            rows.push({label: qsTr("Network"), value: rate((down || 0) + (up || 0)),
+                note: qsTr("in and out"), fraction: 0})
+        powerParts = rows
+    }
     property int page: overviewPage
     onPageChanged: setOption("lastPage", pageKeys[page])
     onSortKeyChanged: optionChanged("sortKey", sortKey)
@@ -712,6 +812,8 @@ ApplicationWindow {
                 recent: recent || before.recent || null}
         }
         graphicsTrends = gpuHistory
+        noteEnergy(next)
+        notePower(next, old, seconds)
 
         const live = next.batteryNow || {}
         const values = {cpu: loads.cpu, memory: next.mem.MemTotal ? memoryPercent : null,
@@ -2662,6 +2764,12 @@ ApplicationWindow {
                                         Layout.alignment: Qt.AlignRight
                                         text: gaugeBody.live.onBattery ? qsTr("power draw") : qsTr("charging rate")
                                     }
+                                    Caption {
+                                        Layout.alignment: Qt.AlignRight
+                                        visible: monitor.energyAverage !== null
+                                        text: monitor.energyAverage ? qsTr("%1 W over the last %2 s, from the charge used")
+                                            .arg(monitor.energyAverage.watts.toFixed(1)).arg(Math.round(monitor.energyAverage.seconds)) : ""
+                                    }
                                 }
                             }
                             Meter {
@@ -2674,6 +2782,74 @@ ApplicationWindow {
                         }
                     }
 
+                    SectionTitle { text: qsTr("What's keeping it busy") }
+                    Panel {
+                        implicitHeight: partList.implicitHeight + 24
+                        ColumnLayout {
+                            id: partList
+                            anchors.left: parent.left
+                            anchors.right: parent.right
+                            anchors.top: parent.top
+                            anchors.margins: 12
+                            spacing: 7
+                            Repeater {
+                                model: monitor.powerParts
+                                RowLayout {
+                                    required property var modelData
+                                    Layout.fillWidth: true
+                                    spacing: 12
+                                    Label { text: modelData.label; color: monitor.ink; textFormat: Text.PlainText; elide: Text.ElideRight; Layout.preferredWidth: 130 }
+                                    Meter {
+                                        Layout.fillWidth: true
+                                        fraction: modelData.fraction
+                                        fillColor: modelData.fraction > 0.6 ? monitor.heatYellow : monitor.mint
+                                    }
+                                    Label { text: modelData.value; color: monitor.ink; textFormat: Text.PlainText; horizontalAlignment: Text.AlignRight; Layout.preferredWidth: 190 }
+                                    Caption { text: modelData.note; horizontalAlignment: Text.AlignRight; Layout.preferredWidth: 96 }
+                                }
+                            }
+                            Caption {
+                                Layout.fillWidth: true
+                                wrapMode: Text.Wrap
+                                text: !monitor.powerParts.length ? qsTr("Measuring…")
+                                    : qsTr("How hard each part is working since the last sample. Faster clocks and less sleep cost more power, but nothing here measures each part's watts: only the battery's total is measured.")
+                            }
+                        }
+                    }
+                    SectionTitle { text: qsTr("Busiest apps") }
+                    Panel {
+                        implicitHeight: busyApps.implicitHeight + 24
+                        ColumnLayout {
+                            id: busyApps
+                            anchors.left: parent.left
+                            anchors.right: parent.right
+                            anchors.top: parent.top
+                            anchors.margins: 12
+                            spacing: 7
+                            Repeater {
+                                model: monitor.powerApps
+                                RowLayout {
+                                    required property var modelData
+                                    Layout.fillWidth: true
+                                    spacing: 12
+                                    Label { text: modelData.name; color: monitor.ink; textFormat: Text.PlainText; elide: Text.ElideRight; Layout.preferredWidth: 170 }
+                                    Meter {
+                                        Layout.fillWidth: true
+                                        fraction: (modelData.cpu + modelData.gpu) / Math.max(1, monitor.powerApps[0].cpu + monitor.powerApps[0].gpu)
+                                        fillColor: monitor.amber
+                                    }
+                                    Label { text: qsTr("CPU %1").arg(monitor.usageShare(modelData.cpu)); color: monitor.ink; horizontalAlignment: Text.AlignRight; Layout.preferredWidth: 96 }
+                                    Label { text: qsTr("GPU %1").arg(monitor.usageShare(modelData.gpu)); color: monitor.ink; horizontalAlignment: Text.AlignRight; Layout.preferredWidth: 96 }
+                                }
+                            }
+                            Caption {
+                                Layout.fillWidth: true
+                                wrapMode: Text.Wrap
+                                text: !monitor.powerApps.length ? qsTr("Measuring…")
+                                    : qsTr("Apps keeping the processor or graphics awake, with all of an app's processes together. CPU is a share of one core; GPU time shows for your own apps only.")
+                            }
+                        }
+                    }
                     GridLayout {
                         Layout.fillWidth: true
                         columns: monitor.room >= 900 ? 3 : 2
