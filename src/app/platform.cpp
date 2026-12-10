@@ -7,6 +7,9 @@
 #include <QRegularExpression>
 
 #ifdef Q_OS_WIN
+#include <winsock2.h>
+#include <ws2ipdef.h>
+#include <iphlpapi.h>
 #include <windows.h>
 #else
 #include <sys/resource.h>
@@ -73,8 +76,35 @@ std::optional<PingReply> pingReply(const QString &line)
     return std::nullopt;
 }
 
+#ifdef Q_OS_WIN
+// The IPv4 default route with the lowest metric, from the system's routing table.
+static QString tableRouter()
+{
+    MIB_IPFORWARD_TABLE2 *table = nullptr;
+    if (GetIpForwardTable2(AF_INET, &table) != NO_ERROR || !table)
+        return {};
+    QString best;
+    ULONG bestMetric = ULONG_MAX;
+    for (ULONG index = 0; index < table->NumEntries; ++index) {
+        const MIB_IPFORWARD_ROW2 &row = table->Table[index];
+        const ULONG hop = row.NextHop.Ipv4.sin_addr.s_addr;
+        if (row.DestinationPrefix.PrefixLength != 0 || hop == 0 || row.Metric >= bestMetric)
+            continue;
+        bestMetric = row.Metric;
+        const auto *bytes = reinterpret_cast<const unsigned char *>(&hop);
+        best = QStringLiteral("%1.%2.%3.%4").arg(bytes[0]).arg(bytes[1]).arg(bytes[2]).arg(bytes[3]);
+    }
+    FreeMibTable(table);
+    return best;
+}
+#endif
+
 QString router(const QString &routeTable)
 {
+#ifdef Q_OS_WIN
+    if (routeTable == QLatin1String("/proc/net/route"))  // the default; some systems have no such file
+        return tableRouter();
+#endif
     QFile file(routeTable);
     if (!file.open(QIODevice::ReadOnly | QIODevice::Text))
         return {};
