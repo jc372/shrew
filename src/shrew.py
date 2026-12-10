@@ -282,6 +282,9 @@ class Dashboard(QObject):
         # Listing every process is the most expensive reading, so only the page that shows them asks.
         if not resting and self.window.property('page') == self.window.property('processesPage'):
             args.append('--process-gpu')
+        # The power page ranks apps, so it lists processes too, with GPU time but not network connections.
+        elif not resting and self.window.property('page') == self.window.property('powerPage'):
+            args.append('--power')
         else:
             args.append('--quick')
 

@@ -1,6 +1,6 @@
 # State
 
-As of: 2026-12-08
+As of: 2026-12-10
 
 ## Working
 
@@ -37,6 +37,17 @@ App-menu launch and ARM64 native package installation remain unverified for
 
 ## In flight
 
+- Branch `power-detail` (2026-12-10, not merged): the Power page shows what keeps the hardware awake. "What's
+  keeping it busy" lists the screen's brightness and refresh rate, each CPU cluster's average clock and time asleep,
+  the GPU's time above its lowest clock, memory and cache clocks (devfreq), and network traffic, each from the
+  difference between two samples. "Busiest apps" groups processes by name with CPU and GPU (DRM fdinfo) shares. Under
+  the live draw, an average from the battery's own energy counter over up to 3 minutes (needs 60 s: the A16 counts
+  in 12 mWh steps and can hold one for several seconds). No part's watts are shown, because nothing unprivileged
+  measures them; only the battery's total is measured. The page asks `sample.py --power`, which lists processes
+  with GPU time but skips the `ss` socket scan: 97 ms per sample on the A16, against 88 ms for `--quick` and
+  123 ms for the Processes page. Measured offscreen with software rendering over 40 s at 2 s refresh: window 5.2%
+  of a core on Power (4.6% on Overview), collectors 3.7% (Overview 3.2%, Processes 5.3%). Checked with live data
+  on the ARM64 Zenbook under Arch Linux ARM, offscreen; not yet opened in a real window or on other machines.
 - Branch `themes` (merged to `main` 2026-12-08) started from `23a42af`, the newest app code before the
   Plasma widget merge on `release/0.1.1`. It added seven themes, live scenes, the running
   shrew, a side menu, and the Customize page. Checked offscreen on ARM64 with Vulkan and

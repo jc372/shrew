@@ -97,11 +97,11 @@ def network_apps():
             for pid, sockets in app_sockets(command_line("ss", "-tinpHO")).items()]
 
 
-def processes(gpu=False):
+def processes(gpu=False, network=True):
     rows = []
     clients = set()
     # Only TCP keeps a byte count per connection, and only your own apps are visible.
-    sockets = app_sockets(command_line("ss", "-tinpHO")) if gpu and shutil.which("ss") else None
+    sockets = app_sockets(command_line("ss", "-tinpHO")) if gpu and network and shutil.which("ss") else None
     me = os.getuid()
     for entry in os.scandir(PROC):
         if not entry.name.isdecimal() or int(entry.name) == os.getpid():
@@ -325,6 +325,60 @@ def clock_residency(devfreq):
         if match:
             rows.append([int(match[1]) / 1000000, int(match[2])])
     return sorted(rows)
+
+
+# Memory and cache clocks that devfreq names after their bus, not a device.
+BUS_NAMES = {"ddr": "Memory", "llcc": "System cache", "l3": "CPU cache", "cpu-llcc": "CPU to cache",
+             "llcc-ddr": "Cache to memory"}
+
+
+def cpu_clusters():
+    """Per cpufreq policy: its CPUs, ms at each clock since boot ([[MHz, ms], ...]) and its CPUs' idle µs."""
+    rows = []
+    for policy in sorted(SYS.glob("devices/system/cpu/cpufreq/policy*"),
+                         key=lambda path: int(path.name[6:]) if path.name[6:].isdecimal() else 0):
+        cpus = [int(cpu) for cpu in read(policy / "related_cpus").split() if cpu.isdecimal()]
+        # time_in_state counts 10 ms units, by kHz.
+        residency = sorted([int(khz) / 1000, int(units) * 10] for khz, units in
+                           re.findall(r"^(\d+)\s+(\d+)$", read(policy / "stats/time_in_state"), re.M))
+        idle = 0
+        for cpu in cpus:
+            for state in SYS.glob(f"devices/system/cpu/cpu{cpu}/cpuidle/state*"):
+                idle += numeric(state / "time") or 0
+        rows.append({"name": policy.name, "cpus": cpus, "residency": residency,
+                     "clock": numeric(policy / "scaling_cur_freq", 1000), "idle": idle})
+    return rows
+
+
+def bus_clocks():
+    """devfreq clocks that aren't a graphics card's (the GPU page has those): memory, caches and interconnects."""
+    rows = []
+    for devfreq in sorted(SYS.glob("class/devfreq/*")):
+        if (devfreq / "device/drm").exists() or "gpu" in devfreq.name:
+            continue
+        residency = clock_residency(devfreq)
+        # Some entries count votes or percentages rather than Hz: a "clock" under 1 MHz isn't one.
+        if not residency or residency[-1][0] < 1:
+            continue
+        rows.append({"name": devfreq.name, "label": BUS_NAMES.get(devfreq.name, devfreq.name),
+                     "residency": residency, "clock": numeric(devfreq / "cur_freq", 1000000)})
+    return rows
+
+
+def screen_backlight():
+    """The built-in screen's brightness as a share of its maximum, or None without a backlight."""
+    for light in sorted(SYS.glob("class/backlight/*")):
+        level, top = numeric(light / "actual_brightness"), numeric(light / "max_brightness")
+        if level is None:
+            level = numeric(light / "brightness")
+        if level is not None and top:
+            return 100 * level / top
+    return None
+
+
+def power_parts():
+    """What keeps the hardware awake. Cumulative counters; the dashboard compares two samples."""
+    return {"clusters": cpu_clusters(), "buses": bus_clocks(), "backlight": screen_backlight()}
 
 
 def xe_vram(device):
@@ -699,7 +753,7 @@ def wifi_links():
     return links
 
 
-def sample(details, quick, graphics, process_graphics=False, apps=False, wifi=False):
+def sample(details, quick, graphics, process_graphics=False, apps=False, wifi=False, power=False):
     cpu = {}
     for line in read(PROC / "stat").splitlines():
         key, *values = line.split()
@@ -751,14 +805,14 @@ def sample(details, quick, graphics, process_graphics=False, apps=False, wifi=Fa
     for resource in ("cpu", "memory", "io"):
         match = re.search(r"^some avg10=([\d.]+)", read(PROC / "pressure" / resource), re.M)
         pressure[resource] = float(match[1]) if match else None
-    raw_temperatures, power = hardware()
+    raw_temperatures, power_sensors = hardware()
     temperatures, temperature_alerts = display_temperatures(raw_temperatures)
     gpus = graphics_devices(raw_temperatures, graphics)
     model = re.search(r"^(?:model name|Hardware)\s*:\s*(.+)$", read(PROC / "cpuinfo"), re.M)
     profile = read(SYS / "firmware/acpi/platform_profile")
     # The battery's live draw and charge from sysfs, every sample, so the dashboard can chart it.
     now = battery_sysfs()
-    battery_now = {key: now.get(key) for key in ("percentage", "watts", "state", "onBattery", "seconds")} if now else {}
+    battery_now = {key: now.get(key) for key in ("percentage", "watts", "state", "onBattery", "seconds", "energy")} if now else {}
     return {
         "profile": profile, "laptopBattery": bool(battery_supplies()), "batteryNow": battery_now,
         "time": time.monotonic(), "ticksPerSecond": os.sysconf("SC_CLK_TCK"),
@@ -768,9 +822,9 @@ def sample(details, quick, graphics, process_graphics=False, apps=False, wifi=Fa
         "uptime": float(read(PROC / "uptime").split()[0]),
         "kernel": os.uname().release, "arch": os.uname().machine,
         "model": model[1] if model else read(SYS / "devices/virtual/dmi/id/product_name"),
-        "pressure": pressure, "processes": [] if quick else processes(process_graphics),
+        "pressure": pressure, "processes": processes(True, network=False) if power else [] if quick else processes(process_graphics),
         "mounts": storage() if details else [], "temperatures": temperatures, "temperatureAlerts": temperature_alerts,
-        "gpus": gpus, "power": power, "slowdown": slowdowns(gpus),
+        "gpus": gpus, "power": power_sensors, "slowdown": slowdowns(gpus), "powerParts": power_parts() if power else None,
         "networkApps": network_apps() if apps else None, "wifi": wifi_links() if wifi else None,
     }
 
@@ -1040,7 +1094,7 @@ if __name__ == "__main__":
         result = drive_log()
     else:
         result = sample("--details" in sys.argv, "--quick" in sys.argv, "--graphics" in sys.argv, "--process-gpu" in sys.argv,
-                        "--apps" in sys.argv, "--wifi" in sys.argv)
+                        "--apps" in sys.argv, "--wifi" in sys.argv, "--power" in sys.argv)
         if "--track" in sys.argv:
             from history import observe
             result["history"] = observe(result)

@@ -27,4 +27,36 @@ with tempfile.TemporaryDirectory() as folder:
     sample.SYS = root
     assert sample.slowdowns([]) == {'active': ['CPU'], 'available': True, 'cpuMs': None}
     assert sample.slowdowns([{'heatSlowdown': True, 'heatSlowdownHard': False}])['active'] == ['CPU', 'GPU']
-print('Per-app network, Wi-Fi and heat slowdowns verified.')
+with tempfile.TemporaryDirectory() as folder:
+    root = Path(folder)
+    policy = root / 'devices/system/cpu/cpufreq/policy4'
+    (policy / 'stats').mkdir(parents=True)
+    (policy / 'related_cpus').write_text('4 5\n')
+    (policy / 'scaling_cur_freq').write_text('1200000\n')
+    (policy / 'stats/time_in_state').write_text('600000 300\n1200000 50\n')
+    for cpu, times in ((4, (100, 900)), (5, (50, 0))):
+        for index, value in enumerate(times):
+            state = root / f'devices/system/cpu/cpu{cpu}/cpuidle/state{index}'
+            state.mkdir(parents=True)
+            (state / 'time').write_text(f'{value}\n')
+    for name, table in (('ddr', '*  547000000:  0  0  4000\n  2736000000:  0  0  250\n'),
+                        ('ddr-qos', '*  1:  0  0  10\n  100:  0  0  5\n'),
+                        ('3d00000.gpu', '*  310000000:  0  0  10\n')):
+        devfreq = root / 'class/devfreq' / name
+        devfreq.mkdir(parents=True)
+        (devfreq / 'trans_stat').write_text('     From  :   To\n' + table + 'Total transition : 3\n')
+        (devfreq / 'cur_freq').write_text('547000000\n')
+    light = root / 'class/backlight/panel'
+    light.mkdir(parents=True)
+    (light / 'actual_brightness').write_text('512\n')
+    (light / 'max_brightness').write_text('2048\n')
+    sample.SYS = root
+    parts = sample.power_parts()
+    assert parts['clusters'] == [{'name': 'policy4', 'cpus': [4, 5], 'residency': [[600.0, 3000], [1200.0, 500]],
+                                  'clock': 1200.0, 'idle': 1050}], parts['clusters']
+    # Vote counts and the GPU's own clock are left out; the GPU page has the GPU.
+    assert parts['buses'] == [{'name': 'ddr', 'label': 'Memory', 'residency': [[547.0, 4000], [2736.0, 250]], 'clock': 547.0}]
+    assert parts['backlight'] == 25
+    sample.SYS = Path(folder) / 'missing'
+    assert sample.power_parts() == {'clusters': [], 'buses': [], 'backlight': None}
+print('Per-app network, Wi-Fi, heat slowdowns and power parts verified.')
