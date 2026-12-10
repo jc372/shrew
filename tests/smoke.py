@@ -10,6 +10,7 @@ from PySide6.QtGui import QGuiApplication
 from PySide6.QtTest import QTest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'src'))
+import shrew
 from shrew import Dashboard, create_window, ping_reply
 
 
@@ -30,6 +31,7 @@ def main():
         settings = QSettings('jc372', 'Shrew Standalone')
         settings.setValue('startPage', '"processes"')
         settings.setValue('refreshMs', '5000')
+        settings.setValue('batteryRefreshMs', '7000')
         settings.sync()
         engine, window = create_window(app)
         dashboard = Dashboard(engine, window)
@@ -46,11 +48,25 @@ def main():
             assert settings.value('processView') == '"heatmap"'
             cores = len(dashboard.js_window.property('coreNames').toVariant())
             assert dashboard.call('wholeCpu', 100).toNumber() == 100 / cores
-            assert dashboard.live_timer.interval() == 5000
+            # On battery the interval has its own setting, whatever this computer runs on now.
+            on_battery = window.property('batteryPowered')
+            assert dashboard.live_timer.interval() == (7000 if on_battery else 5000)
+            # It follows the power source both ways. Paused, so no real sample replaces the made-up readings.
+            window.setProperty('paused', True)
+            for discharging in (not on_battery, on_battery):
+                window.setProperty('snapshot', {'batteryNow': {'percentage': 50, 'onBattery': discharging}})
+                assert dashboard.live_timer.interval() == (7000 if discharging else 5000)
+            # A charger plugged in or pulled out asks for a sample at once, not at the next slow one.
+            shrew.battery_discharging = lambda: not dashboard.discharging
+            dashboard.check_power()
+            window.setProperty('paused', False)
+            QTest.qWait(10)
 
-            dashboard.call('setOption', 'refreshMs', 1000)
+            active = 'batteryRefreshMs' if on_battery else 'refreshMs'
+            dashboard.call('setOption', active, 1000)
             assert dashboard.live_timer.interval() == 1000
-            assert settings.value('refreshMs') == '1000'
+            assert settings.value(active) == '1000'
+            assert settings.value('refreshMs' if on_battery else 'batteryRefreshMs') == ('5000' if on_battery else '7000')
             window.setProperty('paused', True)
             assert dashboard.js_window.property('previous').isNull()
             window.setProperty('paused', False)

@@ -48,6 +48,14 @@ App-menu launch and ARM64 native package installation remain unverified for
   123 ms for the Processes page. Measured offscreen with software rendering over 40 s at 2 s refresh: window 5.2%
   of a core on Power (4.6% on Overview), collectors 3.7% (Overview 3.2%, Processes 5.3%). Checked with live data
   on the ARM64 Zenbook under Arch Linux ARM, offscreen; not yet opened in a real window or on other machines.
+- Same branch: on battery (the battery discharging) the sampling interval has its own setting, `batteryRefreshMs`,
+  10 s by default, with a 10 s choice in the sidebar switch, which sets the interval for the power source in use.
+  `shrew.py` reads the battery's sysfs status every 2 s and samples at once when it changes, so a charger brings the
+  normal interval back without waiting out a slow sample. Measured on the A16: the installed 0.1.2 window on the Power
+  page at 5 s used 4.3% of a core plus 3.2% for collectors; the branch at 10 s on battery, offscreen, 1.8% plus 1.4%.
+  The Power page's two lists sit side by side, 8 fixed rows, numbers only, with an (i) for the explanation. Shrew is
+  listed in Busiest apps like any other app (jc: if it's the busiest, say so). A QML property named `onBattery` never
+  updates (QML reads on… as a handler), hence `batteryPowered`.
 - Branch `themes` (merged to `main` 2026-12-08) started from `23a42af`, the newest app code before the
   Plasma widget merge on `release/0.1.1`. It added seven themes, live scenes, the running
   shrew, a side menu, and the Customize page. Checked offscreen on ARM64 with Vulkan and

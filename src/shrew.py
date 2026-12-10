@@ -36,11 +36,26 @@ except ModuleNotFoundError:
 
 # Everything the window remembers between launches.
 OPTIONS = (
-    'startPage', 'lastPage', 'processView', 'coreView', 'sensorView', 'hiddenSensors', 'refreshMs', 'aioEnabled', 'pumpSensorId',
+    'startPage', 'lastPage', 'processView', 'coreView', 'sensorView', 'hiddenSensors', 'refreshMs', 'batteryRefreshMs',
+    'aioEnabled', 'pumpSensorId',
     'theme', 'wallpaper', 'wallpaperPicture', 'outfit', 'motion', 'sortKey', 'descending', 'heatmapMetric', 'batteryHours',
     'pingTarget', 'pingCount',
 )
 REST_AFTER_MS = 4000
+POWER_CHECK_MS = 2000  # how soon a plugged-in charger brings back the normal sampling interval
+
+
+def battery_discharging():
+    """Whether the laptop runs on its battery: the same rule as the collectors' onBattery, from one sysfs file."""
+    for supply in sorted(Path('/sys/class/power_supply').glob('*')):
+        try:
+            if (supply / 'type').read_text().strip() != 'Battery' or (supply / 'scope').exists() and \
+                    (supply / 'scope').read_text().strip() == 'Device':
+                continue
+            return (supply / 'status').read_text().strip() == 'Discharging'
+        except OSError:
+            continue
+    return None
 CPU_BUDGET = 0.06  # of one core, for the window. Collectors follow the refresh setting, so they don't count.
 
 
@@ -103,10 +118,16 @@ class Dashboard(QObject):
         self.window.batteryHoursChanged.connect(self.battery)
 
         self.live_timer = QTimer(window)
-        self.live_timer.setInterval(window.property('refreshMs'))
+        self.live_timer.setInterval(window.property('sampleMs'))
         self.live_timer.timeout.connect(self.sample)
         self.live_timer.start()
-        self.window.refreshMsChanged.connect(self.set_interval)
+        self.window.sampleMsChanged.connect(self.set_interval)
+        # Samples slow down on battery, so the charger is noticed here rather than at the next slow sample.
+        self.discharging = battery_discharging()
+        self.power_timer = QTimer(window, interval=POWER_CHECK_MS)
+        self.power_timer.timeout.connect(self.check_power)
+        if self.discharging is not None:
+            self.power_timer.start()
         self.sensor_timer = QTimer(window)
         self.sensor_timer.setInterval(15000)
         self.sensor_timer.timeout.connect(self.sensors)
@@ -150,7 +171,7 @@ class Dashboard(QObject):
         self.window.setProperty('resting', True)
         self.window.setProperty('cpuNow', -1)  # don't come back in an old mood
         self.window.setProperty('sustainedCpu', 0)
-        self.live_timer.setInterval(max(5000, self.window.property('refreshMs')))
+        self.live_timer.setInterval(max(5000, self.window.property('sampleMs')))
         QTimer.singleShot(500, self.trim)
 
     def trim(self):
@@ -392,7 +413,15 @@ class Dashboard(QObject):
         process.start('ping', ['-n', '-O', '-i', '1', '-W', '2', '-c', str(count), host])
 
     def set_interval(self):
-        self.live_timer.setInterval(self.window.property('refreshMs'))
+        # Hidden, it samples every 5 s at most often, as rest() set.
+        resting = self.window.property('resting')
+        self.live_timer.setInterval(max(5000 if resting else 0, self.window.property('sampleMs')))
+
+    def check_power(self):
+        discharging = battery_discharging()
+        if discharging != self.discharging:
+            self.discharging = discharging
+            self.sample()  # its battery reading switches the interval
 
     def page_changed(self):
         self.sample()
