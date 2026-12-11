@@ -34,6 +34,7 @@ jobs:
         run: |
           cpack --config build/CPackConfig.cmake -G DEB -B dist
           dpkg-deb -f dist/*.deb Package Architecture Depends
+          dpkg-deb -I dist/*.deb postinst postrm >/dev/null  # the scripts that reload Plasma's tray
           apt-get install -y ./dist/*.deb
           shrew --version
           shrew --panel | head -c 300

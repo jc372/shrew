@@ -37,6 +37,8 @@ context and read [project state](docs/STATE.md) before changing it.
   `Options` in `dashboard.cpp`.
 - Check digits stay distinct before adding a display font: Pixelify Sans made 5 look like 8.
 - Test rage mode with fake readings, never real CPU load: full load has hard-reset jc's A16 laptop.
+- Package installs, upgrades and removals run `packaging/refresh-session.sh` (closes a running Shrew, restarts Plasma's
+  shell). Keep it POSIX sh, never failing the install, and wired into every package format in `CMakeLists.txt`.
 - AppStream, the desktop entry, the installed icon, and the Qt application
   must agree on `io.github.jc372.shrew`.
 
