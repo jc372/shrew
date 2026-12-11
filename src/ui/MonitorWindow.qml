@@ -531,6 +531,9 @@ ApplicationWindow {
     property bool sampleFailed: false
     property var snapshot: ({})
     property var previous: null
+    // CPU counters taken when the window opened or unpaused, so the first reading can show CPU use without waiting
+    // for a second one. Used once.
+    property var cpuBaseline: null
     property var cpuLoads: ({})
     property var processRows: []
     property var networkRows: []
@@ -817,7 +820,7 @@ ApplicationWindow {
         const seconds = old ? next.time - old.time : 0
         const loads = {}
         for (const name of Object.keys(next.cpu))
-            loads[name] = usage(next.cpu[name], old && old.cpu[name])
+            loads[name] = usage(next.cpu[name], old ? old.cpu[name] : cpuBaseline && cpuBaseline[name])
         const prior = new Map(old ? old.processes.map(row => [row.pid, row]) : [])
         processRows = next.processes.map(row => {
             const earlier = prior.get(row.pid)
@@ -881,6 +884,7 @@ ApplicationWindow {
         }
         trends = points
         previous = next
+        cpuBaseline = null
         sampleFailed = false
         if (next.history) {
             history = next.history
