@@ -1,6 +1,7 @@
-// Choosing a collector, reading ping output, and finding the router.
+// Choosing a collector, reading ping output, finding the router, and whether the computer runs on its battery.
 #include "platform.h"
 
+#include <QDir>
 #include <QFile>
 #include <QTemporaryDir>
 #include <QTest>
@@ -56,6 +57,29 @@ private slots:
         table.close();
         QCOMPARE(router(table.fileName()), QStringLiteral("192.0.2.1"));
         QCOMPARE(router(folder.filePath(QStringLiteral("missing"))), QString());
+    }
+
+    void powerSource()
+    {
+        QTemporaryDir folder;
+        const auto supply = [&](const QString &name, const QStringList &files) {
+            QDir(folder.path()).mkpath(name);
+            for (int index = 0; index + 1 < files.size(); index += 2) {
+                QFile file(folder.filePath(name + QLatin1Char('/') + files[index]));
+                QVERIFY(file.open(QIODevice::WriteOnly));
+                file.write(files[index + 1].toUtf8() + '\n');
+            }
+        };
+        QCOMPARE(batteryDischarging(folder.path()), std::nullopt);
+        supply(QStringLiteral("AC"), {QStringLiteral("type"), QStringLiteral("Mains")});
+        // A mouse's battery says nothing about the computer's.
+        supply(QStringLiteral("hid-mouse"), {QStringLiteral("type"), QStringLiteral("Battery"), QStringLiteral("scope"),
+                                             QStringLiteral("Device"), QStringLiteral("status"), QStringLiteral("Discharging")});
+        QCOMPARE(batteryDischarging(folder.path()), std::nullopt);
+        supply(QStringLiteral("BAT0"), {QStringLiteral("type"), QStringLiteral("Battery"), QStringLiteral("status"), QStringLiteral("Charging")});
+        QCOMPARE(batteryDischarging(folder.path()), std::optional<bool>(false));
+        supply(QStringLiteral("BAT0"), {QStringLiteral("status"), QStringLiteral("Discharging")});
+        QCOMPARE(batteryDischarging(folder.path()), std::optional<bool>(true));
     }
 };
 

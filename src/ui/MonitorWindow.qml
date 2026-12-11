@@ -356,6 +356,98 @@ ApplicationWindow {
         // rather than shown next to the readings.
         {label: qsTr("Battery model"), value: battery.name ? String(battery.name) : ""}
     ].filter(reading => reading.value !== "")
+    // What keeps the hardware awake, from the power page's samples. No sensor here measures each part's watts:
+    // the battery's total is the only one, so apps and parts are ranked by how busy they are, not by watts.
+    property var powerApps: []
+    readonly property int powerRows: 8   // fixed, so the two lists keep their height as readings come and go
+    property var powerParts: []
+    // [[seconds, Wh]] while discharging: the battery's stored energy, for an average that doesn't lag or jump.
+    // Batteries count energy in steps (12 mWh on the A16) and can hold one for several seconds, so it needs a
+    // minute or more; no drop at all means a stalled reading, not a laptop drawing nothing.
+    property var energyLog: []
+    readonly property var energyAverage: {
+        const span = energyLog.length > 1 ? energyLog[energyLog.length - 1][0] - energyLog[0][0] : 0
+        const used = span ? energyLog[0][1] - energyLog[energyLog.length - 1][1] : 0
+        return span >= 60 && used > 0 ? {watts: used * 3600 / span, seconds: span} : null
+    }
+    function clockText(mhz) {
+        return mhz === null || mhz === undefined ? "—" : mhz >= 1000 ? (mhz / 1000).toFixed(2) + " GHz" : mhz.toFixed(0) + " MHz"
+    }
+    // Average clock from the ms spent at each clock between two samples.
+    function averageClock(recent) {
+        const time = recent ? recent.reduce((sum, row) => sum + row[1], 0) : 0
+        return time > 0 ? recent.reduce((sum, row) => sum + row[0] * row[1], 0) / time : null
+    }
+    function noteEnergy(next) {
+        const live = next.batteryNow || {}
+        const last = energyLog.length ? energyLog[energyLog.length - 1] : null
+        if (live.state !== "Discharging" || !(live.energy > 0) || (last && live.energy > last[1])) {
+            energyLog = []
+            return
+        }
+        energyLog = energyLog.concat([[next.time, live.energy]]).filter(row => next.time - row[0] <= 180)
+    }
+    function notePower(next, old, seconds) {
+        const parts = next.powerParts
+        if (!parts) {
+            powerApps = []
+            powerParts = []
+            return
+        }
+        const apps = {}
+        for (const row of processRows) {
+            if (row.cpu === null && row.gpu === null)
+                continue
+            const app = apps[row.name] = apps[row.name] || {name: row.name, cpu: 0, gpu: 0, processes: 0}
+            app.cpu += row.cpu || 0
+            app.gpu += row.gpu || 0
+            app.processes += 1
+        }
+        powerApps = Object.values(apps).filter(app => app.cpu + app.gpu >= 0.05)
+            .sort((a, b) => b.cpu + b.gpu - a.cpu - a.gpu || a.name.localeCompare(b.name)).slice(0, powerRows)
+
+        const before = old && old.powerParts
+        const rows = []
+        if (parts.backlight !== null && parts.backlight !== undefined) {
+            const hertz = monitor.screen ? monitor.screen.refreshRate : 0
+            rows.push({label: qsTr("Screen"), value: qsTr("%1%").arg(parts.backlight.toFixed(0)),
+                note: hertz > 0 ? qsTr("%1 Hz").arg(Math.round(hertz)) : ""})
+        }
+        if (!before || seconds <= 0) {
+            powerParts = rows
+            return
+        }
+        const oldClusters = new Map((before.clusters || []).map(row => [row.name, row]))
+        for (const cluster of parts.clusters || []) {
+            const earlier = oldClusters.get(cluster.name)
+            const recent = earlier ? residencyDelta(cluster.residency, earlier.residency) : null
+            const clock = averageClock(recent)
+            const asleep = earlier && cluster.cpus.length && cluster.idle > 0
+                ? Math.min(100, Math.max(0, 100 * (cluster.idle - earlier.idle) / (seconds * 1e6 * cluster.cpus.length))) : null
+            rows.push({label: cluster.cpus.length ? qsTr("CPUs %1–%2").arg(cluster.cpus[0]).arg(cluster.cpus[cluster.cpus.length - 1])
+                    : qsTr("CPUs"),
+                value: clockText(clock === null ? cluster.clock : clock),
+                note: asleep === null ? "" : qsTr("%1% asleep").arg(asleep.toFixed(0))})
+        }
+        for (const gpu of graphics) {
+            const active = ((graphicsTrends[gpu.id] || {}).active || []).slice(-1)[0]
+            if (active !== undefined && active !== null)
+                rows.push({label: qsTr("Graphics"), value: qsTr("%1 active").arg(active.toFixed(0) + "%"),
+                    note: gpu.clock ? clockText(gpu.clock) : ""})
+        }
+        const oldBuses = new Map((before.buses || []).map(row => [row.name, row]))
+        for (const bus of parts.buses || []) {
+            const earlier = oldBuses.get(bus.name)
+            const clock = averageClock(earlier ? residencyDelta(bus.residency, earlier.residency) : null)
+            const top = bus.residency[bus.residency.length - 1][0]
+            rows.push({label: bus.label, value: clockText(clock === null ? bus.clock : clock),
+                note: qsTr("of %1").arg(clockText(top))})
+        }
+        const down = total(networkRows, "down"), up = total(networkRows, "up")
+        if (down !== null || up !== null)
+            rows.push({label: qsTr("Network"), value: rate((down || 0) + (up || 0)), note: qsTr("in and out")})
+        powerParts = rows
+    }
     property int page: overviewPage
     onPageChanged: setOption("lastPage", pageKeys[page])
     onSortKeyChanged: optionChanged("sortKey", sortKey)
@@ -375,6 +467,11 @@ ApplicationWindow {
         page = processesPage
     }
     property int refreshMs: 2000
+    // On battery Shrew samples less often (each sample starts a collector), with its own saved choice.
+    property int batteryRefreshMs: 10000
+    // Not "onBattery": QML reads a property named on… as a signal handler, and it never updates.
+    readonly property bool batteryPowered: batteryLive.onBattery === true
+    readonly property int sampleMs: batteryPowered ? batteryRefreshMs : refreshMs
     property bool paused: false
     property bool sampleFailed: false
     property var snapshot: ({})
@@ -712,6 +809,8 @@ ApplicationWindow {
                 recent: recent || before.recent || null}
         }
         graphicsTrends = gpuHistory
+        noteEnergy(next)
+        notePower(next, old, seconds)
 
         const live = next.batteryNow || {}
         const values = {cpu: loads.cpu, memory: next.mem.MemTotal ? memoryPercent : null,
@@ -834,6 +933,33 @@ ApplicationWindow {
         color: monitor.muted
         font.pixelSize: 12
         textFormat: Text.PlainText
+    }
+
+    // A small (i) that explains a panel on hover or tap, in place of a paragraph under it.
+    component InfoDot: Rectangle {
+        id: dot
+        property string text
+        implicitWidth: 18
+        implicitHeight: 18
+        radius: 9
+        color: "transparent"
+        border.color: monitor.muted
+        border.width: 1
+        Accessible.role: Accessible.StaticText
+        Accessible.name: text
+        Label {
+            anchors.centerIn: parent
+            text: "i"
+            color: monitor.muted
+            font.pixelSize: 12
+            font.bold: true
+        }
+        HoverHandler { id: dotHover }
+        TapHandler { onTapped: dot.shown = !dot.shown }
+        property bool shown: false
+        ToolTip.visible: dotHover.hovered || shown
+        ToolTip.text: text
+        ToolTip.delay: 300
     }
 
     component SectionTitle: RowLayout {
@@ -1544,7 +1670,8 @@ ApplicationWindow {
                         font.pixelSize: 11
                         color: monitor.paused || monitor.sampleFailed ? monitor.heatYellow : monitor.muted
                         text: monitor.paused ? qsTr("Paused") : monitor.sampleFailed ? qsTr("Stale")
-                            : monitor.snapshot.time ? qsTr("Live · %1 s").arg(monitor.refreshMs / 1000) : qsTr("Connecting…")
+                            : monitor.snapshot.time ? (monitor.batteryPowered ? qsTr("Live · %1 s on battery") : qsTr("Live · %1 s"))
+                                .arg(monitor.sampleMs / 1000) : qsTr("Connecting…")
                     }
                 }
             }
@@ -1599,10 +1726,12 @@ ApplicationWindow {
             ViewSwitch {
                 visible: monitor.wideMenu
                 Layout.fillWidth: true
-                Accessible.name: qsTr("Sampling interval")
-                options: [1000, 2000, 5000].map(ms => ({key: String(ms), title: qsTr("%1 s").arg(ms / 1000)}))
-                current: String(monitor.refreshMs)
-                onPicked: key => monitor.setOption("refreshMs", Number(key))
+                // Sets the interval for the power source in use, so battery and charger each keep their own.
+                Accessible.name: monitor.batteryPowered ? qsTr("Sampling interval on battery") : qsTr("Sampling interval")
+                options: (monitor.batteryPowered ? [1000, 2000, 5000, 10000] : [1000, 2000, 5000])
+                    .map(ms => ({key: String(ms), title: qsTr("%1 s").arg(ms / 1000)}))
+                current: String(monitor.sampleMs)
+                onPicked: key => monitor.setOption(monitor.batteryPowered ? "batteryRefreshMs" : "refreshMs", Number(key))
             }
             ActionButton {
                 Layout.fillWidth: true
@@ -2662,6 +2791,12 @@ ApplicationWindow {
                                         Layout.alignment: Qt.AlignRight
                                         text: gaugeBody.live.onBattery ? qsTr("power draw") : qsTr("charging rate")
                                     }
+                                    Caption {
+                                        Layout.alignment: Qt.AlignRight
+                                        visible: monitor.energyAverage !== null
+                                        text: monitor.energyAverage ? qsTr("%1 W over the last %2 s, from the charge used")
+                                            .arg(monitor.energyAverage.watts.toFixed(1)).arg(Math.round(monitor.energyAverage.seconds)) : ""
+                                    }
                                 }
                             }
                             Meter {
@@ -2726,6 +2861,70 @@ ApplicationWindow {
                                 label: modelData.label
                                 value: modelData.value
                                 note: modelData.note || ""
+                            }
+                        }
+                    }
+                    GridLayout {
+                        Layout.fillWidth: true
+                        Layout.topMargin: 8
+                        columns: monitor.room >= 900 ? 2 : 1
+                        uniformCellWidths: true
+                        columnSpacing: 10
+                        rowSpacing: 10
+                        Repeater {
+                            model: [
+                                {title: qsTr("What's keeping it busy"), apps: false,
+                                    info: qsTr("How hard each part worked since the last sample: CPU clusters by average clock and time asleep, graphics by time above its lowest clock, memory and cache by average clock. Faster clocks and less sleep cost more power. Nothing here measures each part's watts; only the battery's total is measured.")},
+                                {title: qsTr("Busiest apps"), apps: true,
+                                    info: qsTr("Apps keeping the processor or graphics awake since the last sample, with all of an app's processes together. CPU is a share of the whole processor, all its cores, as on Processes. GPU time shows for your own apps only.")}
+                            ]
+                            Panel {
+                                id: powerList
+                                required property var modelData
+                                readonly property var rows: modelData.apps ? monitor.powerApps : monitor.powerParts
+                                implicitHeight: powerListBody.implicitHeight + 24
+                                ColumnLayout {
+                                    id: powerListBody
+                                    anchors.left: parent.left
+                                    anchors.right: parent.right
+                                    anchors.top: parent.top
+                                    anchors.margins: 12
+                                    spacing: 7
+                                    RowLayout {
+                                        Layout.fillWidth: true
+                                        Heading { text: powerList.modelData.title; size: 15; Layout.fillWidth: true; elide: Text.ElideRight }
+                                        InfoDot { text: powerList.modelData.info }
+                                    }
+                                    Repeater {
+                                        // A fixed number of rows, kept between samples: only their text changes.
+                                        model: monitor.powerRows
+                                        RowLayout {
+                                            required property int index
+                                            readonly property var row: powerList.rows[index] || null
+                                            Layout.fillWidth: true
+                                            spacing: 10
+                                            Label {
+                                                Layout.fillWidth: true
+                                                elide: Text.ElideRight
+                                                textFormat: Text.PlainText
+                                                color: parent.row || parent.index ? monitor.ink : monitor.muted
+                                                text: parent.row ? (parent.row.label || parent.row.name) : parent.index ? "" : qsTr("Measuring…")
+                                            }
+                                            Label {
+                                                Layout.preferredWidth: powerList.modelData.apps ? 76 : 120
+                                                horizontalAlignment: Text.AlignRight
+                                                textFormat: Text.PlainText
+                                                color: monitor.ink
+                                                text: !parent.row ? "" : powerList.modelData.apps ? qsTr("CPU %1").arg(monitor.usageShare(monitor.wholeCpu(parent.row.cpu))) : parent.row.value
+                                            }
+                                            Caption {
+                                                Layout.preferredWidth: 90
+                                                horizontalAlignment: Text.AlignRight
+                                                text: !parent.row ? "" : powerList.modelData.apps ? qsTr("GPU %1").arg(monitor.usageShare(parent.row.gpu)) : parent.row.note
+                                            }
+                                        }
+                                    }
+                                }
                             }
                         }
                     }

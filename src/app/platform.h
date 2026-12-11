@@ -37,5 +37,7 @@ std::optional<PingReply> pingReply(const QString &line);
 QString router(const QString &routeTable = QStringLiteral("/proc/net/route"));
 // CPU seconds this process has used, user and system.
 double processCpuSeconds();
+// Whether the computer runs on its battery (the collectors' onBattery rule), or empty where that can't be read here.
+std::optional<bool> batteryDischarging(const QString &supplies = QStringLiteral("/sys/class/power_supply"));
 
 }  // namespace shrew

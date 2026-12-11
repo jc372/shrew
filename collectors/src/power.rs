@@ -192,3 +192,116 @@ pub fn battery_snapshot(hours: i64) -> Value {
     json!({"battery": battery, "profile": profile, "savedAc": read(state.join("ac")), "savedBattery": read(state.join("battery")),
            "charge": history("charge"), "rate": history("rate")})
 }
+
+// Memory and cache clocks that devfreq names after their bus, not a device.
+const BUS_NAMES: [(&str, &str); 5] =
+    [("ddr", "Memory"), ("llcc", "System cache"), ("l3", "CPU cache"), ("cpu-llcc", "CPU to cache"), ("llcc-ddr", "Cache to memory")];
+
+/// Per cpufreq policy: its CPUs, ms at each clock since boot ([[MHz, ms], ...]) and its CPUs' idle µs.
+fn cpu_clusters() -> Vec<Value> {
+    let root = sys();
+    let mut policies = glob(&root, "devices/system/cpu/cpufreq/policy*");
+    policies.sort_by_key(|policy| name(policy)[6..].parse::<i64>().unwrap_or(0));
+    policies
+        .iter()
+        .map(|policy| {
+            let cpus: Vec<i64> = read(policy.join("related_cpus")).split_whitespace().filter_map(|cpu| cpu.parse().ok()).collect();
+            // time_in_state counts 10 ms units, by kHz.
+            let mut residency: Vec<(f64, i64)> = regex!(r"(?m)^(\d+)\s+(\d+)$")
+                .captures_iter(&read(policy.join("stats/time_in_state")))
+                .filter_map(|found| Some((found[1].parse::<f64>().ok()? / 1000.0, found[2].parse::<i64>().ok()? * 10)))
+                .collect();
+            residency.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
+            let idle: i64 = cpus
+                .iter()
+                .flat_map(|cpu| glob(&root, &format!("devices/system/cpu/cpu{cpu}/cpuidle/state*")))
+                .filter_map(|state| integer(&read(state.join("time"))))
+                .sum::<i128>() as i64;
+            json!({"name": name(policy), "cpus": cpus, "residency": residency,
+                   "clock": numeric(policy.join("scaling_cur_freq"), 1000.0), "idle": idle})
+        })
+        .collect()
+}
+
+/// devfreq clocks that aren't a graphics card's (the GPU page has those): memory, caches and interconnects.
+fn bus_clocks() -> Vec<Value> {
+    let mut rows = Vec::new();
+    for devfreq in glob(&sys(), "class/devfreq/*") {
+        let device = name(&devfreq);
+        if devfreq.join("device/drm").exists() || device.contains("gpu") {
+            continue;
+        }
+        let residency = crate::gpu::clock_residency(&devfreq);
+        // Some entries count votes or percentages rather than Hz: a "clock" under 1 MHz isn't one.
+        if residency.last().is_none_or(|(clock, _)| *clock < 1.0) {
+            continue;
+        }
+        let label = BUS_NAMES.iter().find(|(bus, _)| *bus == device).map_or(device.as_str(), |(_, label)| label);
+        rows.push(json!({"name": device, "label": label, "residency": residency,
+                         "clock": numeric(devfreq.join("cur_freq"), 1e6)}));
+    }
+    rows
+}
+
+/// The built-in screen's brightness as a share of its maximum, or None without a backlight.
+fn screen_backlight() -> Option<f64> {
+    for light in glob(&sys(), "class/backlight/*") {
+        let level = numeric(light.join("actual_brightness"), 1.0).or_else(|| numeric(light.join("brightness"), 1.0));
+        if let (Some(level), Some(top)) = (level, numeric(light.join("max_brightness"), 1.0).filter(|top| *top != 0.0)) {
+            return Some(100.0 * level / top);
+        }
+    }
+    None
+}
+
+/// What keeps the hardware awake. Cumulative counters; the dashboard compares two samples.
+pub fn power_parts() -> Value {
+    json!({"clusters": cpu_clusters(), "buses": bus_clocks(), "backlight": screen_backlight()})
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::fs;
+
+    #[test]
+    fn parts() {
+        let folder = std::env::temp_dir().join(format!("shrew-power-parts-{}", std::process::id()));
+        let policy = folder.join("devices/system/cpu/cpufreq/policy4");
+        fs::create_dir_all(policy.join("stats")).unwrap();
+        fs::write(policy.join("related_cpus"), "4 5\n").unwrap();
+        fs::write(policy.join("scaling_cur_freq"), "1200000\n").unwrap();
+        fs::write(policy.join("stats/time_in_state"), "600000 300\n1200000 50\n").unwrap();
+        for (cpu, times) in [(4, [100, 900]), (5, [50, 0])] {
+            for (index, value) in times.iter().enumerate() {
+                let state = folder.join(format!("devices/system/cpu/cpu{cpu}/cpuidle/state{index}"));
+                fs::create_dir_all(&state).unwrap();
+                fs::write(state.join("time"), format!("{value}\n")).unwrap();
+            }
+        }
+        for (device, table) in [
+            ("ddr", "*  547000000:  0  0  4000\n  2736000000:  0  0  250\n"),
+            ("ddr-qos", "*  1:  0  0  10\n  100:  0  0  5\n"),
+            ("3d00000.gpu", "*  310000000:  0  0  10\n"),
+        ] {
+            let devfreq = folder.join("class/devfreq").join(device);
+            fs::create_dir_all(&devfreq).unwrap();
+            fs::write(devfreq.join("trans_stat"), format!("     From  :   To\n{table}Total transition : 3\n")).unwrap();
+            fs::write(devfreq.join("cur_freq"), "547000000\n").unwrap();
+        }
+        let light = folder.join("class/backlight/panel");
+        fs::create_dir_all(&light).unwrap();
+        fs::write(light.join("actual_brightness"), "512\n").unwrap();
+        fs::write(light.join("max_brightness"), "2048\n").unwrap();
+        set_sys(&folder);
+        let parts = power_parts();
+        assert_eq!(parts["clusters"], json!([{"name": "policy4", "cpus": [4, 5], "residency": [[600.0, 3000], [1200.0, 500]],
+                                              "clock": 1200.0, "idle": 1050}]));
+        // Vote counts and the GPU's own clock are left out; the GPU page has the GPU.
+        assert_eq!(parts["buses"], json!([{"name": "ddr", "label": "Memory", "residency": [[547.0, 4000], [2736.0, 250]], "clock": 547.0}]));
+        assert_eq!(parts["backlight"], json!(25.0));
+        set_sys(&folder.join("missing"));
+        assert_eq!(power_parts(), json!({"clusters": [], "buses": [], "backlight": null}));
+        fs::remove_dir_all(folder).unwrap();
+    }
+}

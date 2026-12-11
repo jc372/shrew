@@ -1,6 +1,6 @@
 # State
 
-As of: 2026-12-09
+As of: 2026-12-11
 
 ## Working
 
@@ -37,6 +37,25 @@ App-menu launch and ARM64 native package installation remain unverified for
 
 ## In flight
 
+- Branch `power-detail` (merged to `main` 2026-12-10; not yet in a release): the Power page shows what keeps the hardware awake. "What's
+  keeping it busy" lists the screen's brightness and refresh rate, each CPU cluster's average clock and time asleep,
+  the GPU's time above its lowest clock, memory and cache clocks (devfreq), and network traffic, each from the
+  difference between two samples. "Busiest apps" groups processes by name with CPU and GPU (DRM fdinfo) shares. Under
+  the live draw, an average from the battery's own energy counter over up to 3 minutes (needs 60 s: the A16 counts
+  in 12 mWh steps and can hold one for several seconds). No part's watts are shown, because nothing unprivileged
+  measures them; only the battery's total is measured. The page asks `sample --power`, which lists processes
+  with GPU time but skips the `ss` socket scan: 97 ms per sample on the A16, against 88 ms for `--quick` and
+  123 ms for the Processes page (Python collectors; the Rust port's `--power` gives the same JSON). Measured offscreen with software rendering over 40 s at 2 s refresh: window 5.2%
+  of a core on Power (4.6% on Overview), collectors 3.7% (Overview 3.2%, Processes 5.3%). Checked with live data
+  on the ARM64 Zenbook under Arch Linux ARM, offscreen; not yet opened in a real window or on other machines.
+- Same branch: on battery (the battery discharging) the sampling interval has its own setting, `batteryRefreshMs`,
+  10 s by default, with a 10 s choice in the sidebar switch, which sets the interval for the power source in use.
+  The app (`checkPower` in `dashboard.cpp`, then `shrew.py`) reads the battery's sysfs status every 2 s and samples at once when it changes, so a charger brings the
+  normal interval back without waiting out a slow sample. Measured on the A16: the installed 0.1.2 window on the Power
+  page at 5 s used 4.3% of a core plus 3.2% for collectors; the branch at 10 s on battery, offscreen, 1.8% plus 1.4%.
+  The Power page's two lists sit side by side, 8 fixed rows, numbers only, with an (i) for the explanation. Shrew is
+  listed in Busiest apps like any other app (jc: if it's the busiest, say so). A QML property named `onBattery` never
+  updates (QML reads on… as a handler), hence `batteryPowered`.
 - Branch `themes` (merged to `main` 2026-12-08) started from `23a42af`, the newest app code before the
   Plasma widget merge on `release/0.1.1`. It added seven themes, live scenes, the running
   shrew, a side menu, and the Customize page. Checked offscreen on ARM64 with Vulkan and
@@ -73,12 +92,14 @@ App-menu launch and ARM64 native package installation remain unverified for
   desktop now runs the bundled widget from a CMake user-prefix install with
   `SHREW_WITH_PLASMA=ON`, in place of the Widgets Shrew plasmoid.
 
-- Branch `platform-backends` (2026-12-09): the window finds its collectors through `SHREW_COLLECTORS` and runs a
-  Python script or a native program (`docs/COLLECTORS.md`). It stops hung collectors itself instead of using
-  `timeout`, which not every system has. D-Bus, `/proc` and `fcntl` are optional, so `shrew.py` can start without them.
-  Checked on the ARM64 Zenbook: all 7 tests pass, the real Linux collector returns a sample through the new path, and
-  a collector that hangs is stopped at the limit. Without D-Bus, a second launch
-  opens a second window.
+- Branch `native-app` merged to `main` 2026-12-11, with the Power page and battery-interval
+  work from `power-detail` ported to Rust (`power_parts` in `collectors/src/power.rs`, `--power`) and C++
+  (`checkPower`, `batteryDischarging`). Checked on the ARM64 Zenbook on battery: all 6 CTest tests and the Rust unit
+  tests pass, and `sample --power --graphics` printed the same keys, clusters, buses, backlight and process GPU times
+  as the Python collector. Python is gone from `main`; 0.1.2 remains the last Python release.
+- The window finds its collectors through `SHREW_COLLECTORS` (`docs/COLLECTORS.md`) and stops hung collectors itself
+  instead of using `timeout`, which not every system has. D-Bus is optional. Without D-Bus, a second launch opens a second
+  window.
 
 - Branch `native-app` (2026-12-09): the app is C++ (`src/app/`), with no PySide6. The QML is unchanged, and the
   Linux collectors are still Python. The C++ is a line-by-line port of `shrew.py`, and the smoke and theme tests were

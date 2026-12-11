@@ -44,6 +44,7 @@ private slots:
         QSettings settings(QStringLiteral("jc372"), QStringLiteral("Shrew Standalone"));
         settings.setValue(QStringLiteral("startPage"), QStringLiteral("\"processes\""));
         settings.setValue(QStringLiteral("refreshMs"), QStringLiteral("5000"));
+        settings.setValue(QStringLiteral("batteryRefreshMs"), QStringLiteral("7000"));
         settings.sync();
 
         QQmlApplicationEngine engine;
@@ -68,12 +69,31 @@ private slots:
         QCOMPARE(settings.value(QStringLiteral("processView")).toString(), QStringLiteral("\"heatmap\""));
         const auto cores = list(js.property(QStringLiteral("coreNames"))).size();
         QCOMPARE(dashboard.call(QStringLiteral("wholeCpu"), {100}).toNumber(), 100.0 / cores);
-        QCOMPARE(dashboard.liveTimer->interval(), 5000);
+        // On battery the interval has its own setting, whatever this computer runs on now.
+        const bool onBattery = window->property("batteryPowered").toBool();
+        QCOMPARE(dashboard.liveTimer->interval(), onBattery ? 7000 : 5000);
+        // It follows the power source both ways. Paused, so no real sample replaces the made-up readings.
+        window->setProperty("paused", true);
+        for (const bool discharging : {!onBattery, onBattery}) {
+            window->setProperty("snapshot", QVariantMap{{QStringLiteral("batteryNow"),
+                QVariantMap{{QStringLiteral("percentage"), 50}, {QStringLiteral("onBattery"), discharging}}}});
+            QCOMPARE(dashboard.liveTimer->interval(), discharging ? 7000 : 5000);
+        }
+        // A charger plugged in or pulled out asks for a sample at once, not at the next slow one.
+        const std::optional<bool> wasDischarging = dashboard.discharging;
+        dashboard.powerSource = [&] { return std::optional<bool>(!wasDischarging.value_or(false)); };
+        dashboard.checkPower();
+        QCOMPARE(dashboard.discharging, std::optional<bool>(!wasDischarging.value_or(false)));
+        window->setProperty("paused", false);
+        QTest::qWait(10);
 
-        dashboard.call(QStringLiteral("setOption"), {QStringLiteral("refreshMs"), 1000});
+        const QString active = onBattery ? QStringLiteral("batteryRefreshMs") : QStringLiteral("refreshMs");
+        dashboard.call(QStringLiteral("setOption"), {active, 1000});
         QCOMPARE(dashboard.liveTimer->interval(), 1000);
         settings.sync();
-        QCOMPARE(settings.value(QStringLiteral("refreshMs")).toString(), QStringLiteral("1000"));
+        QCOMPARE(settings.value(active).toString(), QStringLiteral("1000"));
+        QCOMPARE(settings.value(onBattery ? QStringLiteral("refreshMs") : QStringLiteral("batteryRefreshMs")).toString(),
+                 onBattery ? QStringLiteral("5000") : QStringLiteral("7000"));
         window->setProperty("paused", true);
         QVERIFY(js.property(QStringLiteral("previous")).isNull());
         window->setProperty("paused", false);

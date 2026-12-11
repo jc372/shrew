@@ -27,7 +27,8 @@ missing collector also counts as failed, and the page shows that no reading is a
 ## `sample`: the live reading
 
 Arguments: `--quick` (no process list), `--details` (drive and network names and sizes), `--graphics` (GPUs),
-`--process-gpu` (GPU use per process), `--apps` (apps using the network), `--wifi`, and `--track` (add `history`).
+`--process-gpu` (GPU use per process), `--power` (the Power page: processes with GPU use but no network connections,
+plus `powerParts`), `--apps` (apps using the network), `--wifi`, and `--track` (add `history`).
 
 The field names follow Linux's own today, so other systems fill in the same names.
 
@@ -48,9 +49,10 @@ The field names follow Linux's own today, so other systems fill in the same name
 | `gpus` | One record per GPU: name, driver, load, memory used and total, temperature, clocks (each may be null) |
 | `power`, `slowdown` | Power readings, and whether heat is slowing the CPU or GPU |
 | `processes` | Empty with `--quick` |
+| `powerParts` | With `--power`, else `null`: `clusters` (per CPU cluster: `cpus`, `residency` as [[MHz, ms], ...] since boot, `clock`, `idle` µs), `buses` (memory and cache clocks: `label`, `residency`, `clock`) and `backlight` (% or `null`). Counters are cumulative; the window compares two samples |
 | `load`, `tasks`, `pressure` | Linux load average, task counts and pressure. Other systems may print `null` |
 | `uptime`, `kernel`, `arch`, `model`, `profile` | Seconds, OS version, CPU architecture, computer or CPU name, power profile |
-| `laptopBattery`, `batteryNow` | Whether there is a battery, and its `percentage`, `watts`, `state`, `onBattery`, `seconds` |
+| `laptopBattery`, `batteryNow` | Whether there is a battery, and its `percentage`, `watts`, `state`, `onBattery`, `seconds`, `energy` (Wh) |
 | `networkApps`, `wifi` | With `--apps` and `--wifi`, else `null` |
 
 `collectors/src/sample.rs` is the reference: when this table and the code disagree, the code is right, and this table

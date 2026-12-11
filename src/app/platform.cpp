@@ -141,4 +141,22 @@ double processCpuSeconds()
 #endif
 }
 
+std::optional<bool> batteryDischarging(const QString &supplies)
+{
+    const auto text = [](const QString &path) {
+        QFile file(path);
+        return file.open(QIODevice::ReadOnly) ? QString::fromUtf8(file.readAll()).trimmed() : QString();
+    };
+    const QDir folder(supplies);
+    for (const QString &supply : folder.entryList(QDir::Dirs | QDir::NoDotAndDotDot, QDir::Name)) {
+        const QString path = folder.filePath(supply);
+        if (text(path + QStringLiteral("/type")) != QLatin1String("Battery") || text(path + QStringLiteral("/scope")) == QLatin1String("Device"))
+            continue;
+        const QString status = text(path + QStringLiteral("/status"));
+        if (!status.isEmpty())
+            return status == QLatin1String("Discharging");
+    }
+    return std::nullopt;
+}
+
 }  // namespace shrew
