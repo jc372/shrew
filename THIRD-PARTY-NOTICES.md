@@ -12,9 +12,10 @@ The window is built with [Qt](https://www.qt.io/) 6, used under the GNU Lesser G
 Audiowide, Bangers, Fredoka, Press Start 2P and VT323 are bundled under the SIL Open Font License 1.1. Each font's
 license and copyright are in `fonts/OFL-*.txt` next to it.
 
-## Rust crates in the collectors
+## Rust crates
 
-20 crates are compiled into the `sample` and `diskmap` programs.
+20 crates are compiled into the `sample` and `diskmap` programs. The `shrew` program includes some of them
+through Shrew's core.
 
 ### aho-corasick 1.1.5
 

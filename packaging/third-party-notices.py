@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """Write THIRD-PARTY-NOTICES.md: the licenses of everything Shrew's packages include that isn't Shrew's own code.
 
-The Rust collectors build the crates below into their programs, and MIT, Apache-2.0 and Zlib ask for their notices to
-travel with the binaries. Run again whenever collectors/Cargo.lock changes; `--check` fails if the file is out of date.
+The Rust collectors and core build the crates below into their programs, and MIT, Apache-2.0 and Zlib ask for their notices
+to travel with the binaries. The core's crates are a subset of the collectors' (core/Cargo.lock), so the collectors' list
+covers both. Run again whenever a Cargo.lock changes; `--check` fails if the file is out of date.
 """
 import json
 import subprocess
@@ -64,9 +65,10 @@ The window is built with [Qt](https://www.qt.io/) 6, used under the GNU Lesser G
 Audiowide, Bangers, Fredoka, Press Start 2P and VT323 are bundled under the SIL Open Font License 1.1. Each font's
 license and copyright are in `fonts/OFL-*.txt` next to it.
 
-## Rust crates in the collectors
+## Rust crates
 
-{len(crates)} crates are compiled into the `sample` and `diskmap` programs.
+{len(crates)} crates are compiled into the `sample` and `diskmap` programs. The `shrew` program includes some of them
+through Shrew's core.
 
 """ + "\n".join(notice(package) for package in crates)
 

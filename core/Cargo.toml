@@ -1,0 +1,22 @@
+[package]
+name = "shrew-core"
+version = "0.1.2"
+edition = "2021"
+rust-version = "1.85"  # Debian 13's rustc
+license = "MIT"
+description = "Shrew's core: the logic every Shrew window and collector shares, with no UI toolkit and no hardware access"
+publish = false
+resolver = "3"  # pick dependency versions that build with rust-version
+
+[lib]
+# rlib for the collectors and other Rust windows; staticlib for the Qt window, through ffi.rs and src/app/core.h.
+crate-type = ["rlib", "staticlib"]
+
+[dependencies]
+serde_json = { version = "1", features = ["preserve_order"] }
+
+[profile.release]
+lto = true
+codegen-units = 1
+panic = "abort"  # a panic must never unwind into the C++ window
+strip = true

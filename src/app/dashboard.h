@@ -2,6 +2,7 @@
 #pragma once
 
 #include "budget.h"
+#include "core.h"
 
 #include <QElapsedTimer>
 #include <QHash>
@@ -36,6 +37,9 @@ public:
 
     // Run a collector and hand its JSON to `receive`; `failure` runs when it can't start, fails or prints no JSON.
     void run(const QString &key, const QStringList &arguments, Receive receive, Failure failure = {}, bool disk = false);
+    // The same with the collector's output as it printed it; `receive` returns false when it isn't usable.
+    void runRaw(const QString &key, const QStringList &arguments, std::function<bool(const QByteArray &)> receive,
+                Failure failure = {}, bool disk = false);
     QJSValue call(const QString &method, const QJSValueList &arguments = {});
     void set(const QString &name, const QJSValue &value);
     QJSValue parse(const QByteArray &json);  // JSON text to a JavaScript value, or an error value
@@ -47,8 +51,8 @@ public:
     // State the tests look at.
     QHash<QString, QProcess *> jobs;
     QProcess *ping = nullptr;
-    QList<double> loads;
-    std::optional<std::pair<double, double>> cpuTimes;  // all, idle
+    core::Owned<ShrewMood, shrew_mood_new, shrew_mood_free> mood;  // the shrew's mood (core/src/mood.rs)
+    core::Owned<ShrewTracker, shrew_tracker_new, shrew_tracker_free> tracker;  // readings (core/src/readings.rs)
     QSettings settings;
     QTimer *liveTimer;
     QTimer *pulseTimer;
@@ -86,6 +90,7 @@ protected:
 private:
     QVariant property(const char *name) const;
     void saveJson(const QString &name, const QJSValue &value);
+    void showFeeling(double now, double sustained);
 
     QQmlApplicationEngine *m_engine;
     QQuickWindow *m_window;
