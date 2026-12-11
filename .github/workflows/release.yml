@@ -1,0 +1,106 @@
+name: Release
+
+# Pushing a tag such as v0.2.0 builds every package, each on its own distribution and processor, installs and runs
+# it, and puts them all with SHA256SUMS on a draft release for jc to check and publish. Running it by hand (Actions,
+# "Run workflow") builds and tests the same packages and keeps them as a download, with no release.
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  package:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {id: debian-x86_64, runner: ubuntu-24.04, image: 'debian:trixie'}
+          - {id: debian-aarch64, runner: ubuntu-24.04-arm, image: 'debian:trixie'}
+          - {id: fedora-x86_64, runner: ubuntu-24.04, image: 'fedora:45'}
+          - {id: fedora-aarch64, runner: ubuntu-24.04-arm, image: 'fedora:45'}
+          # Arch's official image is x86_64 only: build the aarch64 package on an Arch ARM machine (README, Releases).
+          - {id: arch-x86_64, runner: ubuntu-24.04, image: 'archlinux:latest'}
+    name: ${{ matrix.id }}
+    runs-on: ${{ matrix.runner }}
+    container: ${{ matrix.image }}
+    steps:
+      - if: startsWith(matrix.id, 'debian')
+        run: >
+          apt-get update && apt-get install -y --no-install-recommends ca-certificates git cmake g++ make
+          qt6-base-dev qt6-declarative-dev libqt6svg6 qml6-module-qtquick qml6-module-qtquick-controls
+          qml6-module-qtquick-layouts qml6-module-qtquick-shapes qml6-module-qtquick-templates qml6-module-qtquick-window
+          qml6-module-qtquick-dialogs qml6-module-qtqml-workerscript qt6-qpa-plugins cargo rustc dpkg-dev file appstream
+          desktop-file-utils fonts-dejavu-core
+      - if: startsWith(matrix.id, 'fedora')
+        run: >
+          dnf install -y git cmake gcc-c++ make qt6-qtbase-devel qt6-qtbase-gui qt6-qtdeclarative-devel qt6-qtsvg-devel
+          cargo rust rpm-build appstream desktop-file-utils dejavu-sans-fonts
+      - if: startsWith(matrix.id, 'arch')
+        run: >
+          pacman -Syu --noconfirm --needed base-devel git cmake gcc make qt6-base qt6-declarative qt6-svg rust appstream
+          desktop-file-utils ttf-dejavu
+      - uses: actions/checkout@v5
+      - name: The tag matches the version in CMakeLists.txt
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: grep -q "project(Shrew VERSION ${GITHUB_REF_NAME#v} " CMakeLists.txt
+      - run: cmake -S . -B build -DBUILD_TESTING=ON
+      - run: cmake --build build -j4
+      - run: ctest --test-dir build --output-on-failure
+
+      - name: Debian package and portable archive
+        if: startsWith(matrix.id, 'debian')
+        run: |
+          cpack --config build/CPackConfig.cmake -G DEB -B dist
+          cpack --config build/CPackConfig.cmake -G TGZ -B dist
+          dpkg-deb -f dist/*.deb Package Version Architecture Depends
+          apt-get install -y ./dist/*.deb
+      - name: RPM
+        if: startsWith(matrix.id, 'fedora')
+        run: |
+          cpack --config build/CPackConfig.cmake -G RPM -B dist
+          rpm -qp --requires dist/*.rpm
+          dnf install -y ./dist/*.rpm
+      - name: Arch package
+        if: startsWith(matrix.id, 'arch')
+        run: |
+          useradd -m builder
+          chown -R builder "$GITHUB_WORKSPACE"
+          su builder -c "cd '$GITHUB_WORKSPACE/build' && PKGEXT=.pkg.tar.zst makepkg -f"
+          mkdir -p dist && mv build/*.pkg.tar.zst dist/
+          pacman -U --noconfirm dist/*.pkg.tar.zst
+      - name: The installed package runs
+        run: |
+          shrew --version
+          shrew --version | grep -q "$(sed -n 's/^project(Shrew VERSION \([0-9.]*\) .*/\1/p' CMakeLists.txt)"
+          shrew --panel | head -c 300; echo
+          QT_QPA_PLATFORM=offscreen timeout 10 shrew || test $? -eq 124
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.id }}
+          path: |
+            dist/*.deb
+            dist/*.rpm
+            dist/*.tar.gz
+            dist/*.pkg.tar.zst
+          if-no-files-found: error
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: package
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - run: cd dist && sha256sum * > SHA256SUMS && cat SHA256SUMS
+      - name: Draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: >
+          gh release create "$GITHUB_REF_NAME" dist/* --repo "$GITHUB_REPOSITORY" --draft
+          --title "Shrew ${GITHUB_REF_NAME#v}" --generate-notes
