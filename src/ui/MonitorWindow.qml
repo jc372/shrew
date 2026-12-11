@@ -28,9 +28,19 @@ ApplicationWindow {
 
     // Appearance, chosen on the Customize page. "theme" means: use the theme's own.
     property string theme: "burrow"
-    property string wallpaper: "theme"     // theme, plain, picture, or a scene
-    property string wallpaperPicture: ""
-    property string outfit: "theme"
+    // What the user chose for each theme: {theme key: {outfit, wallpaper, wallpaperPicture}}, saved as one option, so
+    // switching themes brings back how each one was dressed. "theme" (or nothing saved) means the theme's own.
+    property var themeLooks: ({})
+    readonly property var themeLookOptions: ["outfit", "wallpaper", "wallpaperPicture"]
+    function customLook(key) { return themeLooks[key] || {} }
+    readonly property string wallpaper: customLook(theme).wallpaper || "theme"     // theme, plain, picture, or a scene
+    readonly property string wallpaperPicture: customLook(theme).wallpaperPicture || ""
+    readonly property string outfit: customLook(theme).outfit || "theme"
+    // A theme's outfit and scene as the user dressed it, for its card in Customize.
+    function outfitFor(item) {
+        const chosen = customLook(item.key).outfit
+        return chosen && chosen !== "theme" ? chosen : item.outfit || "none"
+    }
     property string motion: "battery"      // "battery" holds the scene still on battery; "off" stops every animation
     readonly property var look: Themes.find(theme)
     readonly property string shownOutfit: outfit === "theme" ? look.outfit : outfit
@@ -175,6 +185,12 @@ ApplicationWindow {
     property var hiddenSensors: []
     signal optionChanged(string name, var value)
     function setOption(name, value) {
+        if (themeLookOptions.includes(name)) {
+            const looks = Object.assign({}, themeLooks)
+            looks[theme] = Object.assign({}, looks[theme] || {}, {[name]: value})
+            name = "themeLooks"
+            value = looks
+        }
         monitor[name] = value
         optionChanged(name, value)
     }
@@ -3800,12 +3816,27 @@ ApplicationWindow {
                                         width: parent.width - 8
                                         height: 112
                                         radius: Math.max(0, world.modelData.radius - 4)
-                                        scene: world.modelData.scene
+                                        // The background the user chose for this theme; a picture shows over it below.
+                                        readonly property string chosen: monitor.customLook(world.modelData.key).wallpaper || "theme"
+                                        scene: chosen === "theme" || chosen === "picture" ? world.modelData.scene : chosen
                                         clock: world.hovered ? monitor.sceneClock : 20
                                         plainTop: systemColors.window
                                         plainBottom: systemColors.highlight
                                     }
+                                    Image {
+                                        visible: preview.chosen === "picture" && status === Image.Ready
+                                        x: preview.x
+                                        y: preview.y
+                                        width: preview.width
+                                        height: preview.height
+                                        source: preview.chosen === "picture" ? monitor.customLook(world.modelData.key).wallpaperPicture || "" : ""
+                                        sourceSize.width: 400
+                                        fillMode: Image.PreserveAspectCrop
+                                        asynchronous: true
+                                        clip: true
+                                    }
                                     RunningShrew {
+                                        objectName: "cardShrew-" + world.modelData.key
                                         width: 104
                                         height: 72
                                         x: 22
@@ -3813,7 +3844,7 @@ ApplicationWindow {
                                         stride: world.hovered ? monitor.stride : 0.7
                                         effort: 0.5
                                         pixel: Boolean(world.modelData.pixel)
-                                        outfit: world.modelData.outfit
+                                        outfit: monitor.outfitFor(world.modelData)
                                         fur: world.modelData.fur
                                         belly: world.modelData.belly
                                         outline: world.modelData.chart === "comic" ? "#15131a" : "transparent"
@@ -3865,13 +3896,83 @@ ApplicationWindow {
                             function onAccepted() { monitor.usePicture(pictureLoader.item.selectedFile) }
                         }
                     }
-                    Choice {
-                        label: qsTr("Dress the shrew")
-                        options: [{key: "theme", title: qsTr("Match theme")}]
-                            .concat(Themes.outfits.map(item => ({key: item.key, title: item.name})))
-                            .concat([{key: "none", title: qsTr("Just fur")}])
-                        current: monitor.outfit
-                        onPicked: key => monitor.setOption("outfit", key)
+                    // The shrew wears each choice as you pick it. Saved for the current theme only.
+                    Panel {
+                        id: dressing
+                        implicitHeight: Math.max(dressBody.implicitHeight, dressStage.height) + 28
+                        Rectangle {
+                            id: dressStage
+                            anchors.left: parent.left
+                            anchors.top: parent.top
+                            anchors.margins: 14
+                            width: 150
+                            height: 112
+                            radius: Math.max(0, monitor.look.radius - 4)
+                            color: monitor.darkTheme ? Qt.rgba(1, 1, 1, 0.05) : Qt.rgba(0, 0, 0, 0.04)
+                            clip: true
+                            Backdrop {
+                                anchors.fill: parent
+                                radius: parent.radius
+                                scene: monitor.scene
+                                clock: dressHover.hovered ? monitor.sceneClock : 20
+                                plainTop: systemColors.window
+                                plainBottom: systemColors.highlight
+                            }
+                            Image {
+                                anchors.fill: parent
+                                visible: monitor.showsPicture
+                                source: monitor.showsPicture ? monitor.wallpaperPicture : ""
+                                sourceSize.width: 300
+                                fillMode: Image.PreserveAspectCrop
+                                asynchronous: true
+                            }
+                            RunningShrew {
+                                objectName: "dressingShrew"
+                                anchors.horizontalCenter: parent.horizontalCenter
+                                anchors.bottom: parent.bottom
+                                anchors.bottomMargin: 4
+                                width: 132
+                                height: 92
+                                stride: dressHover.hovered ? monitor.stride : 0.7
+                                effort: 0.5
+                                pixel: Boolean(monitor.look.pixel)
+                                outfit: monitor.shownOutfit
+                                fur: monitor.look.fur
+                                belly: monitor.look.belly
+                                outline: monitor.look.chart === "comic" ? monitor.ink : "transparent"
+                            }
+                            HoverHandler { id: dressHover }
+                        }
+                        ColumnLayout {
+                            id: dressBody
+                            anchors.left: dressStage.right
+                            anchors.right: parent.right
+                            anchors.top: parent.top
+                            anchors.margins: 14
+                            spacing: 8
+                            Heading { text: qsTr("Dress the shrew"); size: 16 }
+                            Flow {
+                                Layout.fillWidth: true
+                                spacing: 8
+                                Repeater {
+                                    model: [{key: "theme", title: qsTr("Match theme")}]
+                                        .concat(Themes.outfits.map(item => ({key: item.key, title: item.name})))
+                                        .concat([{key: "none", title: qsTr("Just fur")}])
+                                    ActionButton {
+                                        required property var modelData
+                                        text: modelData.title
+                                        selected: monitor.outfit === modelData.key
+                                        Accessible.checked: selected
+                                        onClicked: monitor.setOption("outfit", modelData.key)
+                                    }
+                                }
+                            }
+                            Caption {
+                                Layout.fillWidth: true
+                                wrapMode: Text.Wrap
+                                text: qsTr("Saved for %1. Each theme keeps its own outfit and background.").arg(monitor.look.name)
+                            }
+                        }
                     }
                     Choice {
                         label: qsTr("Moving animations")

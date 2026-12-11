@@ -11,6 +11,8 @@
 #include <vector>
 
 #ifdef __linux__
+#include <QSocketNotifier>
+#include <csignal>
 #include <sys/prctl.h>
 #include <unistd.h>
 #endif
@@ -40,6 +42,32 @@ namespace {
     execv(parts.constFirst().constData(), const_cast<char *const *>(limited.data() + 4));
     std::perror(program);
     std::_Exit(127);
+}
+#endif
+
+#ifdef __linux__
+// SIGTERM (an upgrade, logging out) and SIGINT end the event loop, so settings are saved as on a normal exit.
+int signalPipe[2] = {-1, -1};
+
+void quitOnSignals(QCoreApplication &app)
+{
+    if (pipe(signalPipe) != 0)
+        return;
+    auto *notifier = new QSocketNotifier(signalPipe[0], QSocketNotifier::Read, &app);
+    QObject::connect(notifier, &QSocketNotifier::activated, &app, [notifier] {
+        notifier->setEnabled(false);
+        QCoreApplication::quit();
+    });
+    struct sigaction action = {};
+    action.sa_handler = [](int) {
+        const char byte = 1;
+        [[maybe_unused]] const ssize_t written = write(signalPipe[1], &byte, 1);
+    };
+    sigemptyset(&action.sa_mask);
+    action.sa_flags = SA_RESTART;
+    sigaction(SIGTERM, &action, nullptr);
+    sigaction(SIGINT, &action, nullptr);
+    sigaction(SIGHUP, &action, nullptr);
 }
 #endif
 
@@ -80,6 +108,9 @@ int main(int argc, char *argv[])
     }
     const QByteArray token = qgetenv("XDG_ACTIVATION_TOKEN");  // Qt clears it at startup
     QGuiApplication app(argc, argv);
+#ifdef __linux__
+    quitOnSignals(app);
+#endif
     QCommandLineParser parser;
     parser.setApplicationDescription(QStringLiteral("Shrew system monitor"));
     parser.addHelpOption();

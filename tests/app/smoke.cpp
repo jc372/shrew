@@ -18,6 +18,18 @@ namespace {
 
 QTemporaryDir *testDir;
 
+// An item by objectName anywhere in the visual tree. A Control's contentItem isn't a QObject child, so findChild misses it.
+QQuickItem *findItem(QQuickItem *root, const QString &name)
+{
+    if (root->objectName() == name)
+        return root;
+    for (QQuickItem *child : root->childItems()) {
+        if (QQuickItem *found = findItem(child, name))
+            return found;
+    }
+    return nullptr;
+}
+
 QVariantList list(const QJSValue &value)
 {
     return value.toVariant().toList();
@@ -295,6 +307,66 @@ private slots:
         }
         dashboard.close();
         window->close();
+    }
+
+    // Each theme keeps its own outfit and background, the Customize cards and the dressing preview show them, and they
+    // survive a restart. Settings from before per-theme looks become the current theme's.
+    void themeLooks()
+    {
+        QSettings settings(QStringLiteral("jc372"), QStringLiteral("Shrew Standalone"));
+        settings.clear();
+        settings.setValue(QStringLiteral("theme"), QStringLiteral("\"reef\""));
+        settings.setValue(QStringLiteral("outfit"), QStringLiteral("\"crown\""));
+        settings.setValue(QStringLiteral("wallpaper"), QStringLiteral("\"plain\""));
+        settings.setValue(QStringLiteral("startPage"), QStringLiteral("\"customize\""));
+        settings.sync();
+        const auto text = [](QObject *object, const char *name) {
+            if (!object)
+                qFatal("missing item while reading %s", name);
+            return object->property(name).toString();
+        };
+        {
+            QQmlApplicationEngine engine;
+            QQuickWindow *window = createWindow(*qGuiApp, engine);
+            QVERIFY(window);
+            Dashboard dashboard(&engine, window);
+            QCOMPARE(text(window, "outfit"), QStringLiteral("crown"));
+            QCOMPARE(text(window, "wallpaper"), QStringLiteral("plain"));
+            settings.sync();
+            QVERIFY(settings.value(QStringLiteral("themeLooks")).toString().contains(QStringLiteral("\"reef\"")));
+            QCOMPARE(settings.value(QStringLiteral("outfit")).toString(), QStringLiteral("\"crown\""));  // kept for older versions
+
+            dashboard.call(QStringLiteral("setOption"), {QStringLiteral("theme"), QStringLiteral("comic")});
+            QCOMPARE(text(window, "outfit"), QStringLiteral("theme"));
+            QCOMPARE(text(window, "shownOutfit"), QStringLiteral("cape"));
+            dashboard.call(QStringLiteral("setOption"), {QStringLiteral("outfit"), QStringLiteral("headphones")});
+            QCOMPARE(text(window, "shownOutfit"), QStringLiteral("headphones"));
+            QCOMPARE(text(window, "wallpaper"), QStringLiteral("theme"));
+            dashboard.call(QStringLiteral("setOption"), {QStringLiteral("theme"), QStringLiteral("reef")});
+            QCOMPARE(text(window, "shownOutfit"), QStringLiteral("crown"));
+
+            QCOMPARE(window->property("page"), window->property("customizePage"));
+            QObject *dressing = nullptr;
+            QVERIFY(QTest::qWaitFor([&] { return (dressing = window->findChild<QObject *>(QStringLiteral("dressingShrew"))); }, 3000));
+            QCOMPARE(text(dressing, "outfit"), QStringLiteral("crown"));
+            QCOMPARE(text(findItem(window->contentItem(), QStringLiteral("cardShrew-comic")), "outfit"), QStringLiteral("headphones"));
+            QCOMPARE(text(findItem(window->contentItem(), QStringLiteral("cardShrew-reef")), "outfit"), QStringLiteral("crown"));
+            QCOMPARE(text(findItem(window->contentItem(), QStringLiteral("cardShrew-burrow")), "outfit"), QStringLiteral("headlamp"));
+            dashboard.call(QStringLiteral("setOption"), {QStringLiteral("outfit"), QStringLiteral("none")});
+            QCOMPARE(text(dressing, "outfit"), QStringLiteral("none"));
+            dashboard.close();
+        }
+        {
+            QQmlApplicationEngine engine;
+            QQuickWindow *window = createWindow(*qGuiApp, engine);
+            Dashboard dashboard(&engine, window);
+            QCOMPARE(text(window, "shownOutfit"), QStringLiteral("none"));
+            QCOMPARE(text(window, "wallpaper"), QStringLiteral("plain"));
+            dashboard.call(QStringLiteral("setOption"), {QStringLiteral("theme"), QStringLiteral("comic")});
+            QCOMPARE(text(window, "shownOutfit"), QStringLiteral("headphones"));
+            dashboard.close();
+        }
+        settings.clear();
     }
 };
 

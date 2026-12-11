@@ -76,6 +76,12 @@ App-menu launch and ARM64 native package installation remain unverified for
   a Games page". It was never tried with a real game.
 - Tried 2026-12-08, not kept: `setPersistentGraphics(False)` plus `setPersistentSceneGraph(False)` to free graphics
   memory while minimized. No saving the first time, about 9 MB the second, and more memory while open.
+- Each theme keeps its own outfit and background (2026-12-11): the `themeLooks` option, {theme: {outfit, wallpaper,
+  wallpaperPicture}}. Customize's "Dress the shrew" shows the shrew in the current theme's scene wearing the choice,
+  and each theme's card shows it as dressed. The old global `outfit`, `wallpaper` and `wallpaperPicture` become the
+  current theme's on first start and stay in the file for older versions. Settings live in
+  `~/.config/jc372/Shrew Standalone.conf` and history in `~/.local/state/shrew`, which packages never touch. Shrew
+  saves its settings on SIGTERM, SIGINT and SIGHUP (an upgrade stops it with SIGTERM); `tray-exit` checks it.
 - The tray icon's right-click menu (2026-12-11): "Configure Shrew…" and "About Shrew" open the app on Customize and
   on its About section (`shrew --page customize`, `shrew --about`; a running Shrew gets them over D-Bus as
   `OpenPage`), then "Exit Shrew" at the bottom. Plasma's own Configure entry is removed: its dialog only offered a
