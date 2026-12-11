@@ -9,6 +9,7 @@ pub mod network;
 pub mod power;
 pub mod sample;
 pub mod sensors;
+pub mod slow;
 pub mod system;
 
 use serde_json::{json, Value};
