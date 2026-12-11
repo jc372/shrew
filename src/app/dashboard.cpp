@@ -29,8 +29,8 @@ namespace {
 const QStringList Options = {
     QStringLiteral("startPage"), QStringLiteral("lastPage"), QStringLiteral("processView"), QStringLiteral("coreView"),
     QStringLiteral("sensorView"), QStringLiteral("hiddenSensors"), QStringLiteral("refreshMs"), QStringLiteral("batteryRefreshMs"),
-    QStringLiteral("aioEnabled"), QStringLiteral("pumpSensorId"), QStringLiteral("theme"), QStringLiteral("wallpaper"), QStringLiteral("wallpaperPicture"),
-    QStringLiteral("outfit"), QStringLiteral("motion"), QStringLiteral("sortKey"), QStringLiteral("descending"),
+    QStringLiteral("aioEnabled"), QStringLiteral("pumpSensorId"), QStringLiteral("theme"), QStringLiteral("themeLooks"),
+    QStringLiteral("motion"), QStringLiteral("sortKey"), QStringLiteral("descending"),
     QStringLiteral("heatmapMetric"), QStringLiteral("batteryHours"), QStringLiteral("pingTarget"), QStringLiteral("pingCount"),
 };
 constexpr int RestAfterMs = 4000;
@@ -101,6 +101,23 @@ Dashboard::Dashboard(QQmlApplicationEngine *engine, QQuickWindow *window, QObjec
         const QJSValue value = parse(saved.toString().toUtf8());
         if (!value.isError())
             m_js.setProperty(key, value);
+    }
+    // Before themeLooks, one outfit and background applied to every theme. They become the current theme's, and stay in
+    // the file for older versions.
+    if (!settings.contains(QStringLiteral("themeLooks"))) {
+        QJSValue look = engine->newObject();
+        for (const char *key : {"outfit", "wallpaper", "wallpaperPicture"}) {
+            const QJSValue value = parse(settings.value(QLatin1String(key)).toString().toUtf8());
+            if (value.isString())
+                look.setProperty(QLatin1String(key), value);
+        }
+        if (!look.property(QStringLiteral("outfit")).isUndefined() || !look.property(QStringLiteral("wallpaper")).isUndefined()
+            || !look.property(QStringLiteral("wallpaperPicture")).isUndefined()) {
+            QJSValue looks = engine->newObject();
+            looks.setProperty(m_js.property(QStringLiteral("theme")).toString(), look);
+            m_js.setProperty(QStringLiteral("themeLooks"), looks);
+            saveJson(QStringLiteral("themeLooks"), looks);
+        }
     }
 
     const QJSValue size = parse(settings.value(QStringLiteral("windowSize")).toString().toUtf8());
@@ -610,6 +627,7 @@ void Dashboard::close()
         m_sizeTimer->stop();
         saveSize();
     }
+    settings.sync();  // written now, not left for later: an upgrade may stop Shrew next
 }
 
 }  // namespace shrew
