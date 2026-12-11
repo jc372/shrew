@@ -106,7 +106,7 @@ if(SHREW_WITH_PLASMA)
     set(SHREW_PLASMOID_DIR "${CMAKE_INSTALL_DATADIR}/plasma/plasmoids/${SHREW_APP_ID}")
     install(FILES "${CMAKE_CURRENT_BINARY_DIR}/plasma/metadata.json" DESTINATION "${SHREW_PLASMOID_DIR}")
     install(DIRECTORY plasma/contents DESTINATION "${SHREW_PLASMOID_DIR}")
-    install(FILES src/ui/ShrewIcon.qml DESTINATION "${SHREW_PLASMOID_DIR}/contents/ui")
+    install(FILES src/ui/ShrewIcon.qml src/ui/RunningShrew.qml DESTINATION "${SHREW_PLASMOID_DIR}/contents/ui")
 endif()
 
 include(CTest)
