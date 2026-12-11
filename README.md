@@ -108,7 +108,7 @@ cmake --install build --prefix ~/.local
 
 Users of the packages need only Qt: Rust and the compiler are for building.
 
-### Plasma 6 tray widget
+### Plasma 6 tray and desktop widget
 
 Installing Shrew on Plasma 6 also installs its tray widget, and the system tray
 turns it on the first time it sees it. You may need to log out and back in. To
@@ -119,6 +119,13 @@ for GPU and sensor readings, and click to open Shrew. The widget needs
 Plasma5Support and `busctl`. For a user-prefix install, the prefix's `bin`
 directory must be on Plasma's `PATH`. Other desktops ignore the widget files;
 add `-DSHREW_WITH_PLASMA=OFF` when configuring to leave them out.
+
+The same widget also goes on the desktop: right-click the desktop, choose
+**Add or Manage Widgets**, and drag Shrew out. There it shows CPU, memory, GPU,
+the hottest sensor, network, disk activity and battery, each with five minutes
+of history, under a shrew that naps or runs with the CPU. Click a reading to
+open that page in Shrew. **Configure** picks what each copy shows, so you can
+add it more than once.
 
 ## Build and package
 

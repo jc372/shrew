@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<kcfg xmlns="http://www.kde.org/standards/kcfg/1.0"
+      xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+      xsi:schemaLocation="http://www.kde.org/standards/kcfg/1.0 http://www.kde.org/standards/kcfg/1.0/kcfg.xsd">
+  <kcfgfile name=""/>
+  <!-- Only for the widget on the desktop: each copy keeps its own. The tray icon's settings are the app's. -->
+  <group name="Desktop">
+    <entry name="shown" type="StringList">
+      <default>cpu,memory,gpu,temperature,network,disk,battery</default>
+    </entry>
+    <entry name="mascot" type="Bool">
+      <default>true</default>
+    </entry>
+  </group>
+</kcfg>

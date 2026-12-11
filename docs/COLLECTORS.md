@@ -69,5 +69,10 @@ See `collectors/src/slow.rs`.
 ## Other modes
 
 `sample --system` (hardware details page), `--battery HOURS` (battery history), `--fans`, `--smart` (drive health),
-`--drive-log` (drive errors), `--panel` (one reading for the tray widget), and `diskmap PATH` (folder sizes). A collector that can't do a mode prints `null` or
+`--drive-log` (drive errors), `--panel` (one reading for the Plasma widget), and `diskmap PATH` (folder sizes). A collector that can't do a mode prints `null` or
 `{"available": false}` and exits 0.
+
+`--panel` prints `cpu` and `memory` (percent), `gpus`, `temperatures` and `alerts` (as in a sample), `onBattery`,
+`time` (seconds, as a sample's), `received` and `sent` (bytes over every interface since boot), `read` and `written`
+(bytes on physical disks since boot), and `battery` (`percentage`, `state`, `watts`, `seconds`, or `null` without a
+laptop battery). The desktop widget turns two readings' counters into rates; any of them may be `null`.

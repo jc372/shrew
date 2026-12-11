@@ -18,6 +18,11 @@ PlasmoidItem {
     property bool exited: false
     readonly property string runningCheck: "shrew --running && echo running"
     readonly property bool hot: (reading.alerts || []).length > 0
+    // On the desktop (not in a panel or the tray) the widget shows readings itself.
+    readonly property bool onDesktop: Plasmoid.formFactor === PlasmaCore.Types.Planar
+    // The desktop widget's last 60 readings per key, and the rates from the last two readings' counters.
+    property var history: ({})
+    property var rates: ({})
 
     Plasmoid.icon: "io.github.jc372.shrew"
     // Shrew's settings live in the app, so Configure opens its Customize page. Plasma's own Configure dialog would
@@ -46,8 +51,10 @@ PlasmoidItem {
             }
         }
     ]
-    Component.onCompleted: Plasmoid.removeInternalAction("configure")
-    Plasmoid.status: exited ? PlasmaCore.Types.HiddenStatus
+    // In the tray, Configure is the app's; on the desktop, Plasma's dialog picks this copy's readings.
+    Component.onCompleted: if (!onDesktop) Plasmoid.removeInternalAction("configure")
+    preferredRepresentation: onDesktop ? fullRepresentation : compactRepresentation
+    Plasmoid.status: exited && !onDesktop ? PlasmaCore.Types.HiddenStatus
         : hot ? PlasmaCore.Types.NeedsAttentionStatus : PlasmaCore.Types.ActiveStatus
     toolTipMainText: hot ? qsTr("Shrew · High temperature") : qsTr("Shrew")
     toolTipSubText: {
@@ -74,8 +81,31 @@ PlasmoidItem {
     function gibibytes(value) { return (value / 1073741824).toFixed(1) + " GiB" }
     function temperature(value) { return value.toFixed(1) + " °C" }
 
+    // A new reading: rates from the counters since the last one, and each value onto its history.
+    function note(next, last) {
+        const seconds = next.time != null && last.time != null ? next.time - last.time : 0
+        const rate = key => seconds > 0 && next[key] != null && last[key] != null && next[key] >= last[key]
+            ? (next[key] - last[key]) / seconds : null
+        const moved = {down: rate("received"), up: rate("sent"), read: rate("read"), written: rate("written")}
+        const gpu = (next.gpus || []).find(item => item.busy !== null) || (next.gpus || [])[0]
+        const sensor = (next.alerts || [])[0] || (next.temperatures || [])[0]
+        const values = {cpu: next.cpu, memory: next.memory,
+            gpu: !gpu ? null : gpu.busy !== null ? gpu.busy : gpu.clock !== null && gpu.maxClock > 0 ? 100 * gpu.clock / gpu.maxClock : null,
+            temperature: sensor ? sensor.value : null, battery: next.battery ? next.battery.percentage : null,
+            down: moved.down, up: moved.up, read: moved.read, written: moved.written}
+        const kept = {}
+        for (const key in values) {
+            const series = (history[key] || []).slice(-59)
+            if (values[key] != null)
+                series.push(values[key])
+            kept[key] = series
+        }
+        history = kept
+        rates = moved
+    }
+
     function refresh() {
-        if (exited) {  // only watch for Shrew coming back
+        if (exited && !onDesktop) {  // only watch for Shrew coming back
             executable.connectSource(runningCheck)
             return
         }
@@ -95,7 +125,7 @@ PlasmoidItem {
     }
 
     onExpandedChanged: {
-        if (expanded)
+        if (expanded && !onDesktop)
             Qt.callLater(root.openDashboard, "")
     }
 
@@ -113,7 +143,10 @@ PlasmoidItem {
                 return
             root.pending = ""
             try {
-                root.reading = JSON.parse(data.stdout)
+                const next = JSON.parse(data.stdout)
+                if (root.onDesktop)
+                    root.note(next, root.reading)
+                root.reading = next
             } catch (error) {
                 root.reading = Object.assign({}, root.reading, {stale: true})
             }
@@ -129,9 +162,33 @@ PlasmoidItem {
         onTriggered: root.refresh()
     }
 
-    fullRepresentation: Button {
-        text: qsTr("Open Shrew")
-        onClicked: root.openDashboard()
+    fullRepresentation: root.onDesktop ? desktopView : openButton
+
+    Component {
+        id: openButton
+        Button {
+            text: qsTr("Open Shrew")
+            onClicked: root.openDashboard()
+        }
+    }
+
+    Component {
+        id: desktopView
+        DesktopView {
+            Layout.minimumWidth: Kirigami.Units.gridUnit * 9
+            Layout.minimumHeight: Kirigami.Units.gridUnit * 7
+            Layout.preferredWidth: Kirigami.Units.gridUnit * 22
+            Layout.preferredHeight: implicitHeight
+            reading: root.reading
+            history: root.history
+            rates: root.rates
+            shown: Plasmoid.configuration.shown
+            mascot: Plasmoid.configuration.mascot
+            ink: Kirigami.Theme.textColor
+            muted: Kirigami.Theme.disabledTextColor
+            line: Qt.rgba(Kirigami.Theme.textColor.r, Kirigami.Theme.textColor.g, Kirigami.Theme.textColor.b, 0.14)
+            onOpen: page => root.openDashboard(page)
+        }
     }
 
     compactRepresentation: MouseArea {

@@ -4,6 +4,13 @@ As of: 2026-12-11
 
 ## Working
 
+- Desktop widget (2026-12-11): the Plasma widget, placed on the desktop (`formFactor` Planar), shows
+  `plasma/contents/ui/DesktopView.qml`: tiles for CPU, memory, GPU, hottest sensor, network, disk and battery with
+  five-minute sparklines (`Spark.qml`), and a still `RunningShrew` that poses per reading (no animation, so the GPU
+  and display can sleep). It uses the same `shrew --panel` reading every 5 s (10 s on battery) as the tray icon;
+  `--panel` now also carries byte counters, `time` and `battery`, and the widget turns counters into rates.
+  Per-copy settings (`config/main.xml`: readings shown, mascot). Rendered offscreen on light and dark and loaded in
+  plasmawindowed with no QML errors; not yet seen on a real desktop.
 - Standalone Shrew 0.1.2 packages its Python launcher, Qt Quick dashboard,
   collectors, desktop entry, icon, and AppStream metadata. It has separate
   settings and runs without Plasma or the GNOME extension.
