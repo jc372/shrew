@@ -1,0 +1,37 @@
+# Local Flatpak preview of the native app. A store submission should pin the Shrew source release.
+# The KDE runtime brings Qt; the Rust extension builds the collectors offline from packaging/flatpak/cargo-sources.json.
+id: io.github.jc372.shrew
+runtime: org.kde.Platform
+runtime-version: '6.10'
+sdk: org.kde.Sdk
+sdk-extensions:
+  - org.freedesktop.Sdk.Extension.rust-stable
+command: shrew
+
+finish-args:
+  - --share=ipc
+  - --socket=wayland
+  - --socket=fallback-x11
+  - --device=dri
+  - --system-talk-name=org.freedesktop.UPower
+  - --system-talk-name=org.freedesktop.UDisks2
+
+modules:
+  - name: shrew
+    buildsystem: cmake-ninja
+    config-opts:
+      - -DBUILD_TESTING=OFF
+      - -DSHREW_WITH_PLASMA=OFF  # the tray widget belongs to the host's Plasma, not the sandbox
+    build-options:
+      append-path: /usr/lib/sdk/rust-stable/bin
+      env:
+        CARGO_HOME: /run/build/shrew/cargo
+    sources:
+      - type: dir
+        path: .
+        skip:
+          - .git
+          - build
+          - dist
+          - .flatpak-builder
+      - packaging/flatpak/cargo-sources.json

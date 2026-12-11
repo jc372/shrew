@@ -50,7 +50,7 @@ App-menu launch and ARM64 native package installation remain unverified for
   on the ARM64 Zenbook under Arch Linux ARM, offscreen; not yet opened in a real window or on other machines.
 - Same branch: on battery (the battery discharging) the sampling interval has its own setting, `batteryRefreshMs`,
   10 s by default, with a 10 s choice in the sidebar switch, which sets the interval for the power source in use.
-  The app (`checkPower` in `dashboard.cpp`, then `shrew.py`) reads the battery's sysfs status every 2 s and samples at once when it changes, so a charger brings the
+  The app (`checkPower` in `dashboard.cpp`) reads the battery's sysfs status every 2 s and samples at once when it changes, so a charger brings the
   normal interval back without waiting out a slow sample. Measured on the A16: the installed 0.1.2 window on the Power
   page at 5 s used 4.3% of a core plus 3.2% for collectors; the branch at 10 s on battery, offscreen, 1.8% plus 1.4%.
   The Power page's two lists sit side by side, 8 fixed rows, numbers only, with an (i) for the explanation. Shrew is
@@ -67,7 +67,8 @@ App-menu launch and ARM64 native package installation remain unverified for
 - Minimized or fully hidden, Shrew drops its open page and scenes and samples every 5 s. The tray no longer keeps
   a Shrew process running. Measured 2026-12-08 on the A16: 180 MB open (was 288), 170 MB minimized, none for the tray.
 - When CPU use averages 80% over six seconds, scenes turn red and the shrew rages until it drops below 65%.
-- Customize has one "Moving animations" switch, on by default.
+- Customize's "Moving animations" has three choices: On, Still on battery (the default, merged 2026-12-11 from
+  `still-on-battery`) and Off. Any motion keeps the display and GPU awake.
 - Ping, Wi-Fi signal and per-app TCP use were added 2026-12-08 and checked live on the A16. The heat alert has not been
   checked on a computer that is really throttling, including Intel `xe`/`i915` and NVIDIA.
 - A Games page (frame rates through MangoHud) was removed for now at jc's request. To bring it back, start from
@@ -113,13 +114,18 @@ App-menu launch and ARM64 native package installation remain unverified for
   change between runs. Per run, over 20 runs: the usual refresh 8.9 ms of CPU against 45.6 ms (31 ms against 67 ms
   wall); the processes page 45 ms against 82 ms; the tray reading 9.3 ms against 39 ms. Not yet checked on x86-64,
   NVIDIA (`nvidia-smi` parsing is unit-tested only), Intel xe, or a machine with ATA drives.
+- The [Flatpak preview](flatpak.md) (branch `flatpak-preview`, merged 2026-12-11) now builds the native app on the
+  KDE 6.10 runtime, with the collectors' crates fetched ahead and built offline. Not yet built with flatpak-builder.
+  The Python preview built from the Freedesktop 26.08 runtime, installed as a user Flatpak and rendered under GNOME
+  Wayland on ARM64 (2026-11-28). No store submission was made.
 
 ## Known problems
 
 - Debian 13 is the minimum (jc, 2026-12-08): Python 3.13 and PySide6 6.8 for 0.1.2; Qt 6.8 for the C++ app on `native-app`, tested in CI. On 6.7 `ActionButton.click()` can't be
   invoked by the smoke test; 6.6 lacks `bottomRightRadius`. Older Qt also rejects names like `short` as QML variables.
 - Host process, GPU, disk, and sensor readings are hardware- and
-  permissions-dependent.
+  permissions-dependent. The Flatpak sandbox trial confirmed that host processes
+  stay hidden and that host network and folder data require additional access.
 
 ## Next
 
@@ -137,3 +143,5 @@ App-menu launch and ARM64 native package installation remain unverified for
 
 - Test the 0.1.2 native installs on their target distributions, including
   adding the widget to an interactive Plasma panel.
+- Flatpak: build the native manifest, then choose between a reduced mode with clear labels and a separately
+  installed host collector before any Flathub submission.
