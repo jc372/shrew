@@ -1,4 +1,5 @@
 #include "dashboard.h"
+#include "graphics.h"
 #include "platform.h"
 
 #include <QDir>
@@ -34,7 +35,7 @@ const QStringList Options = {
     QStringLiteral("startPage"), QStringLiteral("lastPage"), QStringLiteral("processView"), QStringLiteral("coreView"),
     QStringLiteral("sensorView"), QStringLiteral("hiddenSensors"), QStringLiteral("refreshMs"), QStringLiteral("batteryRefreshMs"),
     QStringLiteral("aioEnabled"), QStringLiteral("pumpSensorId"), QStringLiteral("theme"), QStringLiteral("themeLooks"),
-    QStringLiteral("motion"), QStringLiteral("sortKey"), QStringLiteral("descending"),
+    QStringLiteral("motion"), QStringLiteral("drawWith"), QStringLiteral("sortKey"), QStringLiteral("descending"),
     QStringLiteral("heatmapMetric"), QStringLiteral("batteryHours"), QStringLiteral("pingTarget"), QStringLiteral("pingCount"),
 };
 constexpr int RestAfterMs = 4000;
@@ -141,6 +142,7 @@ Dashboard::Dashboard(QQmlApplicationEngine *engine, QQuickWindow *window, QObjec
         window->show();
 
     connect(window, SIGNAL(optionChanged(QString,QVariant)), this, SLOT(saveOption(QString,QVariant)));
+    connect(window, SIGNAL(checkVulkanRequested()), this, SLOT(checkVulkan()));
     connect(window, SIGNAL(scanDirectory(QString)), this, SLOT(scan(QString)));
     connect(window, SIGNAL(pageChanged()), this, SLOT(pageChanged()));
     connect(window, SIGNAL(pausedChanged()), this, SLOT(pauseChanged()));
@@ -346,6 +348,13 @@ QJSValue Dashboard::call(const QString &method, const QJSValueList &arguments)
 void Dashboard::set(const QString &name, const QJSValue &value)
 {
     m_js.setProperty(name, value);
+}
+
+// Asks the Vulkan loader again, when the user picks Vulkan in About: a driver may have been installed or removed since
+// Shrew started. Direct, so the window sees the answer as soon as its signal returns.
+void Dashboard::checkVulkan()
+{
+    m_window->setProperty("vulkanAvailable", pickVulkanDevice(vulkanDevices()) >= 0);
 }
 
 void Dashboard::saveOption(const QString &name, const QVariant &value)

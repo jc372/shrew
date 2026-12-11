@@ -302,6 +302,25 @@ private slots:
         QVERIFY(QTest::qWaitFor([&] { return background->property("clock").toDouble() > held; }, 5000));
         window->setProperty("motion", QStringLiteral("off"));
         window->setProperty("paused", true);
+        // About's graphics switch: Vulkan only after a fresh driver check; a change waits for a restart.
+        QCOMPARE(window->property("drawWith").toString(), QStringLiteral("auto"));
+        dashboard.showPage(QStringLiteral("about"));
+        QQuickItem *restart = nullptr;
+        QVERIFY(QTest::qWaitFor([&] { return (restart = findItem(window->contentItem(), QStringLiteral("restartShrew"))); }, 3000));
+        QQuickItem *unused = findItem(window->contentItem(), QStringLiteral("restartShrew"));
+        QVERIFY(restart);
+        QVERIFY(!restart->isVisible());
+        window->setProperty("vulkanAvailable", false);
+        QMetaObject::invokeMethod(window, "pickGraphics", Q_ARG(QVariant, QStringLiteral("vulkan")));
+        const bool vulkan = window->property("vulkanAvailable").toBool();  // what this machine's driver check found
+        QCOMPARE(window->property("drawWith").toString(), vulkan ? QStringLiteral("vulkan") : QStringLiteral("auto"));
+        QCOMPARE(window->property("graphicsNote").toString().isEmpty(), vulkan);
+        QMetaObject::invokeMethod(window, "pickGraphics", Q_ARG(QVariant, QStringLiteral("opengl")));
+        QCOMPARE(window->property("drawWith").toString(), QStringLiteral("opengl"));
+        QVERIFY(window->property("graphicsNote").toString().isEmpty());
+        QVERIFY(restart->isVisible());
+        QMetaObject::invokeMethod(window, "pickGraphics", Q_ARG(QVariant, QStringLiteral("auto")));
+        QVERIFY(!restart->isVisible());
         dashboard.showPage(QStringLiteral("aio"));  // the page the restored window below expects to reopen on
         QCOMPARE(window->property("page"), window->property("aioPage"));
 

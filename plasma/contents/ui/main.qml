@@ -13,6 +13,10 @@ PlasmoidItem {
 
     property var reading: ({})
     property string pending: ""
+    // After Exit the icon leaves the tray until the Shrew window runs again (opened from the app menu, or at the next
+    // login, since this isn't saved).
+    property bool exited: false
+    readonly property string runningCheck: "shrew --running && echo running"
     readonly property bool hot: (reading.alerts || []).length > 0
 
     Plasmoid.icon: "io.github.jc372.shrew"
@@ -35,12 +39,16 @@ PlasmoidItem {
         PlasmaCore.Action {
             text: qsTr("Exit Shrew")
             icon.name: "application-exit"
-            // The tray icon stays: it only reads the collectors, so it costs nothing while Shrew is closed.
-            onTriggered: executable.connectSource("shrew --quit >/dev/null 2>&1")
+            onTriggered: {
+                root.exited = true
+                root.expanded = false
+                executable.connectSource("shrew --quit >/dev/null 2>&1")
+            }
         }
     ]
     Component.onCompleted: Plasmoid.removeInternalAction("configure")
-    Plasmoid.status: hot ? PlasmaCore.Types.NeedsAttentionStatus : PlasmaCore.Types.ActiveStatus
+    Plasmoid.status: exited ? PlasmaCore.Types.HiddenStatus
+        : hot ? PlasmaCore.Types.NeedsAttentionStatus : PlasmaCore.Types.ActiveStatus
     toolTipMainText: hot ? qsTr("Shrew · High temperature") : qsTr("Shrew")
     toolTipSubText: {
         if (reading.memory === undefined)
@@ -67,6 +75,10 @@ PlasmoidItem {
     function temperature(value) { return value.toFixed(1) + " °C" }
 
     function refresh() {
+        if (exited) {  // only watch for Shrew coming back
+            executable.connectSource(runningCheck)
+            return
+        }
         if (pending)
             return
         pending = "shrew --panel"
@@ -92,6 +104,11 @@ PlasmoidItem {
         engine: "executable"
         onNewData: (source, data) => {
             executable.disconnectSource(source)
+            if (source === root.runningCheck) {
+                if (data.stdout.trim() === "running")
+                    root.exited = false
+                return
+            }
             if (source !== root.pending)
                 return
             root.pending = ""

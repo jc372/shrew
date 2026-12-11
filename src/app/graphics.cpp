@@ -57,7 +57,7 @@ using GetPhysicalDeviceProperties = void (*)(PhysicalDevice, void *);
 
 }  // namespace
 
-QList<GpuType> vulkanDevices()
+QList<GpuType> vulkanDevices(QStringList *names)
 {
     QList<GpuType> devices;
     void *library = dlopen("libvulkan.so.1", RTLD_NOW | RTLD_LOCAL);
@@ -83,6 +83,8 @@ QList<GpuType> vulkanDevices()
                     uint32_t type = 0;
                     std::memcpy(&type, buffer + 16, sizeof type);
                     devices.append(type <= 4 ? GpuType(type) : GpuType::Other);
+                    if (names)  // deviceName: char[256] after apiVersion, driverVersion, vendorID, deviceID, deviceType
+                        names->append(QString::fromUtf8(reinterpret_cast<const char *>(buffer + 20), qstrnlen(reinterpret_cast<const char *>(buffer + 20), 256)));
                 }
             }
         }
@@ -93,33 +95,54 @@ QList<GpuType> vulkanDevices()
     return devices;
 }
 #else
-QList<GpuType> vulkanDevices()
+QList<GpuType> vulkanDevices(QStringList *)
 {
     return {};
 }
 #endif
 
-QString chooseGraphics(const QString &failedVersion)
+GraphicsStart chooseGraphics(const QString &choice, const QString &failedVersion)
 {
+    GraphicsStart start;
+    start.choice = choice == QLatin1String("vulkan") || choice == QLatin1String("opengl") ? choice : QStringLiteral("auto");
 #ifdef __linux__
-    if (qEnvironmentVariableIsSet("QSG_RHI_BACKEND"))
-        return QStringLiteral("QSG_RHI_BACKEND chooses");
+    QStringList names;
+    const QList<GpuType> devices = vulkanDevices(&names);
+    const int device = pickVulkanDevice(devices);
+    start.vulkanAvailable = device >= 0;
+    if (qEnvironmentVariableIsSet("QSG_RHI_BACKEND")) {
+        start.reason = QStringLiteral("environment");
+        return start;
+    }
+    QString wanted = start.choice;
     const QString forced = qEnvironmentVariable("SHREW_GRAPHICS");
-    if (forced == QLatin1String("opengl"))
-        return QStringLiteral("OpenGL: SHREW_GRAPHICS");
-    if (forced != QLatin1String("vulkan") && failedVersion == QLatin1String(SHREW_VERSION))
-        return QStringLiteral("OpenGL: Vulkan failed to start this version");
-    const int device = pickVulkanDevice(vulkanDevices());
-    if (device < 0 && forced != QLatin1String("vulkan"))
-        return QStringLiteral("OpenGL: no Vulkan GPU");
-    if (device >= 0)
+    if (forced == QLatin1String("opengl") || forced == QLatin1String("vulkan")) {
+        wanted = forced;
+        if (forced != start.choice)
+            start.reason = QStringLiteral("environment");
+    }
+    if (wanted == QLatin1String("opengl"))
+        return start;
+    // A forced Vulkan is tried even after a failure; the window falls back again if it fails.
+    if (failedVersion == QLatin1String(SHREW_VERSION) && forced != QLatin1String("vulkan")) {
+        start.reason = QStringLiteral("failed");
+        return start;
+    }
+    if (device < 0 && forced != QLatin1String("vulkan")) {
+        if (wanted == QLatin1String("vulkan"))
+            start.reason = QStringLiteral("noVulkan");
+        return start;
+    }
+    if (device >= 0) {
         qputenv("QT_VK_PHYSICAL_DEVICE_INDEX", QByteArray::number(device));
+        start.device = names.value(device);
+    }
     QQuickWindow::setGraphicsApi(QSGRendererInterface::Vulkan);
-    return QStringLiteral("Vulkan, device %1").arg(device);
+    start.vulkan = true;
 #else
     Q_UNUSED(failedVersion);
-    return QStringLiteral("Qt's default");
 #endif
+    return start;
 }
 
 }  // namespace shrew

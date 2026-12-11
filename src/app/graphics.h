@@ -14,12 +14,23 @@ enum class GpuType { Other = 0, Integrated = 1, Discrete = 2, Virtual = 3, Cpu =
 // OpenGL too.
 int pickVulkanDevice(const QList<GpuType> &devices);
 
-// The GPUs the system's Vulkan loader reports, in its order; empty without Vulkan. Loads libvulkan at run time.
-QList<GpuType> vulkanDevices();
+// The GPUs the system's Vulkan loader reports, in its order, and their names if `names` is given; empty without Vulkan.
+// Loads libvulkan at run time.
+QList<GpuType> vulkanDevices(QStringList *names = nullptr);
 
-// Before the window exists: choose Vulkan or OpenGL. `failedVersion` is the Shrew version that last failed to start
-// with Vulkan, if any. SHREW_GRAPHICS=opengl or vulkan overrides, and QSG_RHI_BACKEND is left to Qt. Returns a short
-// note on the choice, for the log.
-QString chooseGraphics(const QString &failedVersion);
+struct GraphicsStart {
+    QString choice;        // what the user picked in About: auto, vulkan or opengl
+    bool vulkan = false;   // whether Shrew asked Qt for Vulkan
+    bool vulkanAvailable = false;  // a real GPU with a Vulkan driver
+    // Why the choice wasn't followed, for About: "" (it was), "noVulkan", "failed" (Vulkan failed to start this
+    // version) or "environment" (SHREW_GRAPHICS or QSG_RHI_BACKEND decides).
+    QString reason;
+    QString device;        // the Vulkan GPU's name, when Vulkan was chosen
+};
+
+// Before the window exists: choose Vulkan or OpenGL. `choice` is the user's setting (auto, vulkan or opengl);
+// `failedVersion` is the Shrew version that last failed to start with Vulkan, if any. SHREW_GRAPHICS=opengl or vulkan
+// overrides, and QSG_RHI_BACKEND is left to Qt.
+GraphicsStart chooseGraphics(const QString &choice, const QString &failedVersion);
 
 }  // namespace shrew

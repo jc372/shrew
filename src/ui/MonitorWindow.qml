@@ -184,6 +184,32 @@ ApplicationWindow {
     property string pumpSensorId: ""
     // Temperature sensors the user hid, by display name (a header with nothing connected can read 127 °C).
     property var hiddenSensors: []
+    // Graphics: the user's choice (saved; used from the next start), what this run started with, and what it draws with.
+    property string drawWith: "auto"
+    property string graphicsStarted: "auto"
+    property string graphicsReason: ""       // "", noVulkan, failed or environment: see graphics.h
+    property string graphicsInUse: ""
+    property bool vulkanAvailable: false
+    property bool restarting: false
+    property string graphicsNote: ""          // a refusal to switch, e.g. no Vulkan driver
+    signal checkVulkanRequested()             // the C++ side updates vulkanAvailable before this returns
+    signal restartRequested()
+    function pickGraphics(key) {
+        graphicsNote = ""
+        if (key === "vulkan") {
+            checkVulkanRequested()
+            if (!vulkanAvailable) {
+                graphicsNote = qsTr("No working Vulkan driver was found, so Shrew stays on %1.")
+                    .arg(drawWith === "opengl" ? "OpenGL" : qsTr("Automatic"))
+                return
+            }
+        }
+        setOption("drawWith", key)
+    }
+    function restartShrew() {
+        restarting = true
+        restartRequested()
+    }
     signal optionChanged(string name, var value)
     function setOption(name, value) {
         if (themeLookOptions.includes(name)) {
@@ -4046,7 +4072,44 @@ ApplicationWindow {
                                     {label: qsTr("Fonts"), value: qsTr("Audiowide, Bangers, Fredoka, Press Start 2P and VT323, under the SIL Open Font License")},
                                     {label: qsTr("Copyright"), value: "© 2026 jc372"},
                                     {label: qsTr("Running on"), value: [monitor.osSummary, monitor.system.kernel ? "Linux " + monitor.system.kernel : ""].filter(Boolean).join(" · ")},
+                                    {label: qsTr("Graphics"), value: monitor.graphicsInUse},
                                 ].filter(row => row.value)
+                            }
+                            RowLayout {
+                                Layout.fillWidth: true
+                                spacing: 10
+                                Label {
+                                    text: qsTr("Draw with")
+                                    color: monitor.ink
+                                }
+                                ViewSwitch {
+                                    objectName: "graphicsSwitch"
+                                    enabled: monitor.graphicsReason !== "environment"
+                                    current: monitor.drawWith
+                                    options: [{key: "auto", title: qsTr("Automatic")}, {key: "vulkan", title: "Vulkan"},
+                                              {key: "opengl", title: "OpenGL"}]
+                                    onPicked: key => monitor.pickGraphics(key)
+                                }
+                                ActionButton {
+                                    objectName: "restartShrew"
+                                    visible: monitor.drawWith !== monitor.graphicsStarted
+                                        || (monitor.drawWith === "vulkan" && monitor.graphicsReason === "failed")
+                                    text: qsTr("Restart Shrew")
+                                    onClicked: monitor.restartShrew()
+                                }
+                                Item { Layout.fillWidth: true }
+                            }
+                            Caption {
+                                objectName: "graphicsNote"
+                                Layout.fillWidth: true
+                                wrapMode: Text.Wrap
+                                text: monitor.graphicsNote
+                                    || (monitor.drawWith !== monitor.graphicsStarted ? qsTr("The change takes effect when Shrew restarts.")
+                                    : monitor.graphicsReason === "failed" ? (monitor.drawWith === "vulkan" ? qsTr("Vulkan didn't start on this computer, so Shrew uses OpenGL. Restart to try it again.")
+                                        : qsTr("Vulkan didn't start on this computer, so Shrew uses OpenGL. Pick Vulkan to try it again."))
+                                    : monitor.graphicsReason === "noVulkan" ? qsTr("No working Vulkan driver was found, so Shrew uses OpenGL.")
+                                    : monitor.graphicsReason === "environment" ? qsTr("Set by SHREW_GRAPHICS or QSG_RHI_BACKEND when Shrew was started.")
+                                    : qsTr("Automatic uses Vulkan when your graphics driver supports it, which costs less CPU, and OpenGL otherwise."))
                             }
                             Flow {
                                 Layout.fillWidth: true
@@ -4069,7 +4132,7 @@ ApplicationWindow {
                                     objectName: "copyVersion"
                                     text: qsTr("Copy version details")
                                     onClicked: monitor.copyText(["Shrew " + Qt.application.version, monitor.osSummary,
-                                        monitor.system.kernel ? "Linux " + monitor.system.kernel : "", monitor.system.arch || ""].filter(Boolean).join("\n"))
+                                        monitor.system.kernel ? "Linux " + monitor.system.kernel : "", monitor.system.arch || "", monitor.graphicsInUse].filter(Boolean).join("\n"))
                                 }
                             }
                         }
