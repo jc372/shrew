@@ -140,9 +140,21 @@ private slots:
         window->setProperty("page", window->property("aioPage"));
         QVERIFY(js.property(QStringLiteral("history")).hasProperty(QStringLiteral("today")));
 
-        // Moving animations: on by default, and off really stops the clock.
+        // Moving animations: still on battery by default, moving on a charger or when set to on, and off really
+        // stops the clock.
         window->setProperty("paused", false);
-        QVERIFY(window->property("motion").toString() == QLatin1String("on") && window->property("moving").toBool());
+        QCOMPARE(window->property("motion").toString(), QStringLiteral("battery"));
+        const auto battery = [&](bool discharging) {
+            window->setProperty("snapshot", QVariantMap{{QStringLiteral("batteryNow"),
+                QVariantMap{{QStringLiteral("percentage"), 50}, {QStringLiteral("onBattery"), discharging}}}});
+        };
+        for (const bool discharging : {true, false}) {
+            battery(discharging);
+            QCOMPARE(window->property("moving").toBool(), !discharging);
+        }
+        battery(true);
+        dashboard.call(QStringLiteral("setOption"), {QStringLiteral("motion"), QStringLiteral("on")});
+        QVERIFY(window->property("moving").toBool());
         dashboard.call(QStringLiteral("setOption"), {QStringLiteral("motion"), QStringLiteral("off")});
         const QVariant clock = window->property("sceneClock");
         QTest::qWait(300);
