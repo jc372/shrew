@@ -433,15 +433,6 @@ ApplicationWindow {
         const time = recent ? recent.reduce((sum, row) => sum + row[1], 0) : 0
         return time > 0 ? recent.reduce((sum, row) => sum + row[0] * row[1], 0) / time : null
     }
-    function noteEnergy(next) {
-        const live = next.batteryNow || {}
-        const last = energyLog.length ? energyLog[energyLog.length - 1] : null
-        if (live.state !== "Discharging" || !(live.energy > 0) || (last && live.energy > last[1])) {
-            energyLog = []
-            return
-        }
-        energyLog = energyLog.concat([[next.time, live.energy]]).filter(row => next.time - row[0] <= 180)
-    }
     function notePower(next, old, seconds) {
         const parts = next.powerParts
         if (!parts) {
@@ -533,7 +524,6 @@ ApplicationWindow {
     property var previous: null
     // CPU counters taken when the window opened or unpaused, so the first reading can show CPU use without waiting
     // for a second one. Used once.
-    property var cpuBaseline: null
     property var cpuLoads: ({})
     property var processRows: []
     property var networkRows: []
@@ -661,24 +651,8 @@ ApplicationWindow {
 
     function milliseconds(value) { return value === null || value === undefined ? "—" : value.toFixed(value < 10 ? 1 : 0) + " ms" }
 
-    // Your apps with open connections, busiest first. Processes of the same app are added together.
+    // Your apps with open connections, busiest first, from the core (core/src/readings.rs).
     property var networkApps: []
-    function noteApps(next, old, seconds) {
-        if (!next.networkApps)
-            return
-        const before = new Map((old && old.networkApps || []).map(app => [app.pid, app])), apps = {}
-        for (const app of next.networkApps) {
-            const row = apps[app.name] = apps[app.name] || {name: app.name, rate: null, connections: 0}
-            const earlier = before.get(app.pid)
-            row.connections += Object.keys(app.sockets).length
-            if (old && old.networkApps && seconds > 0)
-                row.rate += Object.keys(app.sockets).reduce((sum, key) =>
-                    // An app's first connection may be older than its first sample, so start from its next one.
-                    sum + (earlier ? Math.max(0, app.sockets[key] - (earlier.sockets[key] || 0)) : 0), 0) / seconds
-        }
-        networkApps = Object.values(apps).sort((a, b) => b.rate - a.rate || b.connections - a.connections || a.name.localeCompare(b.name))
-    }
-
     // Ping, off until a target is picked. dashboard.cpp runs it and reports each packet; ms is null when it got lost.
     property string pingTarget: "off"    // off, router, cloudflare, google
     property int pingCount: 10
@@ -711,21 +685,8 @@ ApplicationWindow {
         return [link.channel ? qsTr("channel %1").arg(link.channel) : "", link.width ? qsTr("%1 MHz wide").arg(link.width) : ""].filter(Boolean).join(" · ")
     }
 
-    // Parts being slowed down by heat, held for ten seconds so a brief dip is readable.
+    // Parts being slowed down by heat, held for ten seconds so a brief dip is readable (core/src/readings.rs).
     property var slowed: []
-    property real slowedAt: 0
-    function noteSlowdown(next, old) {
-        const now = next.slowdown || {}, before = old && old.slowdown || {}
-        const parts = (now.active || []).slice()
-        // Intel: throttled for more than 5% of the time since the last sample.
-        if (now.cpuMs != null && before.cpuMs != null && now.cpuMs - before.cpuMs > (next.time - old.time) * 50 && !parts.includes("CPU"))
-            parts.unshift("CPU")
-        if (parts.length) {
-            slowed = parts
-            slowedAt = next.time
-        } else if (slowed.length && next.time - slowedAt > 10)
-            slowed = []
-    }
 
     // Records and drive stalls, kept by the collectors' history.rs across launches.
     property var history: ({})
@@ -763,48 +724,12 @@ ApplicationWindow {
         return rows.sort((a, b) => b.time - a.time).slice(0, 20)
     }
 
-    function usage(current, old) {
-        if (!old || current[0] <= old[0] || current[1] < old[1])
-            return null
-        return Math.max(0, 100 * (1 - (current[1] - old[1]) / (current[0] - old[0])))
-    }
-
-    // Average milliseconds per finished request between two samples: 0 when nothing was asked of the drive.
-    function driveWait(now, old) {
-        if (!old || now.length < 8 || old.length < 8)
-            return null
-        const requests = now[3] + now[5] - old[3] - old[5]
-        const spent = now[4] + now[6] - old[4] - old[6]
-        return requests < 0 || spent < 0 ? null : requests ? spent / requests : 0
-    }
     function waitText(value) { return value === null || value === undefined ? "—" : value === 0 ? qsTr("idle")
         : value < 10 ? value.toFixed(1) + " ms" : value < 1000 ? value.toFixed(0) + " ms" : (value / 1000).toFixed(1) + " s" }
-
-    function ioRows(counters, before, seconds) {
-        return Object.keys(counters).sort().map(name => {
-            const old = before && before[name]
-            const now = counters[name]
-            const delta = index => old && seconds > 0 && now[index] >= old[index]
-                ? (now[index] - old[index]) / seconds : null
-            const active = now.length > 2 ? delta(2) : null
-            return {name: name, down: delta(0), up: delta(1), received: now[0], sent: now[1],
-                busy: active === null ? null : Math.min(100, active / 10), wait: driveWait(now, old)}
-        })
-    }
 
     function total(rows, key) {
         return rows.some(row => row[key] !== null)
             ? rows.reduce((sum, row) => sum + (row[key] || 0), 0) : null
-    }
-
-    function ioTrends(before, rows) {
-        const result = {}
-        for (const row of rows) {
-            const old = before[row.name] || {}
-            result[row.name] = {down: appendSample(old.down || [], row.down), up: appendSample(old.up || [], row.up),
-                wait: appendSample(old.wait || [], row.wait === undefined ? null : row.wait)}
-        }
-        return result
     }
 
     // GPU clock residency between two samples: ms spent at each clock since the last sample.
@@ -815,63 +740,28 @@ ApplicationWindow {
         return delta.reduce((sum, row) => sum + row[1], 0) > 0 ? delta : null
     }
 
-    function acceptSample(next) {
+    // A sample, with everything worked out from it by the core (Tracker::accept in core/src/readings.rs). What is left
+    // here depends on the window: hidden sensors, translated labels and the screen.
+    function acceptSample(result) {
+        const next = result.snapshot
         const old = previous
         const seconds = old ? next.time - old.time : 0
-        const loads = {}
-        for (const name of Object.keys(next.cpu))
-            loads[name] = usage(next.cpu[name], old ? old.cpu[name] : cpuBaseline && cpuBaseline[name])
-        const prior = new Map(old ? old.processes.map(row => [row.pid, row]) : [])
-        processRows = next.processes.map(row => {
-            const earlier = prior.get(row.pid)
-            row.cpu = earlier && earlier.start === row.start && seconds > 0
-                ? 100 * Math.max(0, row.ticks - earlier.ticks) / (next.ticksPerSecond * seconds) : null
-            const same = earlier && earlier.start === row.start && seconds > 0
-            row.disk = same && row.io && earlier.io
-                ? Math.max(0, row.io[0] + row.io[1] - earlier.io[0] - earlier.io[1]) / seconds : null
-            row.gpu = same && row.gpuTime !== null && earlier.gpuTime !== null
-                ? Math.min(100, Math.max(0, row.gpuTime - earlier.gpuTime) / (seconds * 1e7)) : null
-            // Per connection, because a closed one takes its count with it.
-            row.net = same && row.sockets && earlier.sockets ? Object.keys(row.sockets).reduce((sum, key) =>
-                sum + Math.max(0, row.sockets[key] - (earlier.sockets[key] || 0)), 0) / seconds : null
-            return row
-        })
-        noteSlowdown(next, old)
-        noteApps(next, old, seconds)
-        networkRows = ioRows(next.net, old && old.net, seconds)
-        diskRows = ioRows(next.disks, old && old.disks, seconds)
-        cpuLoads = loads
+        processRows = next.processes || []
+        slowed = result.slowed
+        networkApps = result.networkApps
+        networkRows = result.networkRows
+        diskRows = result.diskRows
+        cpuLoads = result.cpuLoads
         snapshot = next
-
-        const cores = {}
-        for (const name of Object.keys(loads))
-            if (name !== "cpu")
-                cores[name] = appendSample(coreTrends[name] || [], loads[name])
-        coreTrends = cores
-        netTrends = ioTrends(netTrends, networkRows)
-        diskTrends = ioTrends(diskTrends, diskRows)
-
-        const gpuHistory = {}
-        const oldGpus = new Map(old ? (old.gpus || []).map(gpu => [gpu.id, gpu]) : [])
-        for (const gpu of graphics) {
-            const before = graphicsTrends[gpu.id] || {}
-            const recent = residencyDelta(gpu.residency, (oldGpus.get(gpu.id) || {}).residency)
-            // Share of the interval spent above the lowest clock: an activity estimate for
-            // drivers (like Adreno's) that don't report utilization.
-            const recentTotal = recent ? recent.reduce((sum, row) => sum + row[1], 0) : 0
-            const active = recent ? 100 * (recentTotal - recent[0][1]) / recentTotal : null
-            gpuHistory[gpu.id] = {busy: appendSample(before.busy || [], gpu.busy),
-                clock: appendSample(before.clock || [], gpu.clock),
-                temp: appendSample(before.temp || [], gpu.temp),
-                active: appendSample(before.active || [], active),
-                recent: recent || before.recent || null}
-        }
-        graphicsTrends = gpuHistory
-        noteEnergy(next)
+        coreTrends = result.coreTrends
+        netTrends = result.netTrends
+        diskTrends = result.diskTrends
+        graphicsTrends = result.graphicsTrends
+        energyLog = result.energyLog
         notePower(next, old, seconds)
 
         const live = next.batteryNow || {}
-        const values = {cpu: loads.cpu, memory: next.mem.MemTotal ? memoryPercent : null,
+        const values = {cpu: cpuLoads.cpu, memory: next.mem.MemTotal ? memoryPercent : null,
             receive: total(networkRows, "down"), send: total(networkRows, "up"),
             diskRead: total(physicalDisks, "down"), diskWrite: total(physicalDisks, "up"),
             temperature: temperatures.length ? Math.max(0, temperatures[0].value) : null,
@@ -884,7 +774,6 @@ ApplicationWindow {
         }
         trends = points
         previous = next
-        cpuBaseline = null
         sampleFailed = false
         if (next.history) {
             history = next.history

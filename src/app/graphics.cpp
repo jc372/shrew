@@ -1,4 +1,5 @@
 #include "graphics.h"
+#include "core.h"
 
 #include <QQuickWindow>
 #include <QSGRendererInterface>
@@ -14,12 +15,10 @@ namespace shrew {
 
 int pickVulkanDevice(const QList<GpuType> &devices)
 {
-    for (const GpuType wanted : {GpuType::Integrated, GpuType::Discrete}) {
-        const qsizetype index = devices.indexOf(wanted);
-        if (index >= 0)
-            return int(index);
-    }
-    return -1;
+    std::vector<uint32_t> types;
+    for (const GpuType device : devices)
+        types.push_back(uint32_t(device));
+    return shrew_pick_vulkan_device(types.data(), types.size());
 }
 
 #ifdef __linux__

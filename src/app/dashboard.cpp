@@ -56,28 +56,11 @@ QString gnomeSetting(const QString &key)
     return text;
 }
 
-// The CPU counters from /proc/stat in the collector's form, {"cpu": [total, idle], "cpu0": ...}, or undefined without
-// /proc. Taken as the window opens, they let the first reading show CPU use at once.
-QJSValue cpuCounters(QJSEngine *engine)
+// Linux's /proc/stat, or nothing elsewhere. Taken as the window opens, it lets the first reading show CPU use at once.
+QByteArray procStat()
 {
     QFile stat(QStringLiteral("/proc/stat"));
-    if (!stat.open(QIODevice::ReadOnly | QIODevice::Text))
-        return QJSValue::UndefinedValue;
-    QJSValue counters = engine->newObject();
-    for (const QByteArray &line : stat.readAll().split('\n')) {
-        const QList<QByteArray> cells = line.simplified().split(' ');
-        if (cells.size() < 2 || !cells.first().startsWith("cpu"))
-            continue;
-        double total = 0;
-        for (qsizetype index = 1; index < std::min<qsizetype>(cells.size(), 9); ++index)
-            total += cells[index].toDouble();
-        const double idle = (cells.size() > 4 ? cells[4].toDouble() : 0) + (cells.size() > 5 ? cells[5].toDouble() : 0);
-        QJSValue pair = engine->newArray(2);
-        pair.setProperty(0, total);
-        pair.setProperty(1, idle);
-        counters.setProperty(QString::fromLatin1(cells.first()), pair);
-    }
-    return counters;
+    return stat.open(QIODevice::ReadOnly | QIODevice::Text) ? stat.readAll() : QByteArray();
 }
 
 }  // namespace
@@ -107,14 +90,14 @@ QQuickWindow *createWindow(QGuiApplication &app, QQmlApplicationEngine &engine)
         QFontDatabase::addApplicationFont(fonts.filePath(file));
 
     // Before loading, which takes a moment: by the first reading the counters have moved, even on a fast machine.
-    const QJSValue counters = cpuCounters(&engine);
+    const QByteArray counters = procStat();
     engine.load(QUrl::fromLocalFile(dataDir() + QStringLiteral("/ui/MonitorWindow.qml")));
     if (engine.rootObjects().isEmpty())
         return nullptr;
     auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().constFirst());
     if (!window)
         return nullptr;
-    window->setProperty("cpuBaseline", QVariant::fromValue(counters));
+    window->setProperty("cpuStatAtStart", counters);  // a dynamic property, for the Dashboard's first reading
     const QRect screen = app.primaryScreen()->availableGeometry();
     window->resize(std::min(window->width(), screen.width()), std::min(window->height(), screen.height()));
     // About's "Licenses": installed next to ui/, or at the top of the source tree.
@@ -133,6 +116,8 @@ Dashboard::Dashboard(QQmlApplicationEngine *engine, QQuickWindow *window, QObjec
     QJSEngine::setObjectOwnership(window, QJSEngine::CppOwnership);  // the engine's garbage collector must not take it
     m_js = engine->newQObject(window);
     m_clock.start();
+    const QByteArray stat = window->property("cpuStatAtStart").toByteArray();
+    shrew_tracker_reset(tracker.get(), core::bytes(stat), stat.size());
     for (const QString &key : Options) {
         const QVariant saved = settings.value(key);
         if (!saved.isValid())
@@ -290,44 +275,36 @@ void Dashboard::pulse()
 {
     // The CPU load that drives the animation, apart from the refresh setting.
     if (!m_window->isVisible() || property("resting").toBool() || property("paused").toBool()) {
-        cpuTimes.reset();
-        loads.clear();
+        shrew_mood_reset(mood.get());
         return;
     }
     QFile stat(QStringLiteral("/proc/stat"));
     if (!stat.open(QIODevice::ReadOnly | QIODevice::Text))
         return;  // no /proc: the sample's own counters drive the animation instead
-    const QStringList cells = QString::fromLatin1(stat.readLine()).split(u' ', Qt::SkipEmptyParts);
-    if (cells.size() < 9)
-        return;
-    double total = 0;
-    for (int index = 1; index <= 8; ++index)
-        total += cells[index].toDouble();
-    countCpu(total, cells[4].toDouble() + cells[5].toDouble());  // all, idle and I/O wait
+    const QByteArray line = stat.readLine();
+    double total = 0, idle = 0;
+    if (shrew_cpu_total(core::bytes(line), line.size(), &total, &idle))
+        countCpu(total, idle);  // all, idle and I/O wait
 }
 
 void Dashboard::countCpu(double total, double idle)
 {
-    if (cpuTimes && total > cpuTimes->first) {
-        const double share = (idle - cpuTimes->second) / (total - cpuTimes->first);
-        feel(100 * std::clamp(1 - share, 0.0, 1.0));
-    }
-    cpuTimes = std::pair{total, idle};
+    double now = 0, sustained = 0;
+    if (shrew_mood_count(mood.get(), total, idle, &now, &sustained))
+        showFeeling(now, sustained);
 }
 
 void Dashboard::feel(double load)
 {
-    loads.append(load);
-    while (loads.size() > 6)
-        loads.removeFirst();
-    const auto recent = loads.mid(std::max<qsizetype>(0, loads.size() - 3));
-    double recentSum = 0, sum = 0;
-    for (double value : recent)
-        recentSum += value;
-    for (double value : std::as_const(loads))
-        sum += value;
-    m_window->setProperty("cpuNow", recentSum / recent.size());
-    m_window->setProperty("sustainedCpu", loads.size() == 6 ? sum / 6 : 0);
+    double now = 0, sustained = 0;
+    shrew_mood_feel(mood.get(), load, &now, &sustained);
+    showFeeling(now, sustained);
+}
+
+void Dashboard::showFeeling(double now, double sustained)
+{
+    m_window->setProperty("cpuNow", now);
+    m_window->setProperty("sustainedCpu", sustained);
 }
 
 void Dashboard::keepBudget()
@@ -406,6 +383,18 @@ void Dashboard::saveJson(const QString &name, const QJSValue &value)
 
 void Dashboard::run(const QString &key, const QStringList &arguments, Receive receive, Failure failure, bool disk)
 {
+    runRaw(key, arguments, [this, receive](const QByteArray &output) {
+        const QJSValue data = parse(output);
+        if (data.isError())
+            return false;
+        receive(data);
+        return true;
+    }, failure, disk);
+}
+
+void Dashboard::runRaw(const QString &key, const QStringList &arguments, std::function<bool(const QByteArray &)> receive,
+                       Failure failure, bool disk)
+{
     if (jobs.contains(key))
         return;
     const auto command = collectorCommand(disk ? QStringLiteral("diskmap") : QStringLiteral("sample"), collectorDir());
@@ -427,15 +416,9 @@ void Dashboard::run(const QString &key, const QStringList &arguments, Receive re
         if (jobs.value(key) == process)
             jobs.remove(key);
         process->deleteLater();
-        const QJSValue data = parse(output);
-        if (data.isError()) {
-            if (failure)
-                failure();
-            return;
-        }
-        if ((exitCode == 0 && status == QProcess::NormalExit) || disk)
-            receive(data);
-        else if (failure)
+        // The disk map prints what it found before a time limit, and exits with an error.
+        const bool finished = (exitCode == 0 && status == QProcess::NormalExit) || disk;
+        if ((!finished || output.trimmed().isEmpty() || !receive(output)) && failure)
             failure();
     });
     connect(process, &QProcess::errorOccurred, this, [=, this](QProcess::ProcessError error) {
@@ -474,21 +457,28 @@ void Dashboard::sample()
     else
         arguments << QStringLiteral("--quick");
 
-    run(QStringLiteral("live"), arguments, [this](const QJSValue &data) {
-        const QJSValue counters = data.property(QStringLiteral("cpu")).property(QStringLiteral("cpu"));
+    runRaw(QStringLiteral("live"), arguments, [this](const QByteArray &output) {
+        if (!m_window->isVisible() || property("paused").toBool())
+            return true;
+        // The core works out rates and history (Tracker::accept); the window takes the result.
+        const QByteArray worked = core::take(shrew_tracker_accept(tracker.get(), core::bytes(output), output.size()));
+        if (worked.isEmpty())
+            return false;
+        const QJSValue data = parse(worked);
+        if (data.isError())
+            return false;
+        const QJSValue counters = data.property(QStringLiteral("snapshot")).property(QStringLiteral("cpu")).property(QStringLiteral("cpu"));
         if (!QFile::exists(QStringLiteral("/proc/stat")) && counters.isArray())
             countCpu(counters.property(0).toNumber(), counters.property(1).toNumber());
-        if (m_window->isVisible() && !property("paused").toBool()) {
-            // Rates (CPU, network, disks) compare two readings. After opening, waking or a pause the first is only a
-            // baseline, so take the next one soon rather than a whole refresh interval (5 s or more on battery) later.
-            const bool baseline = m_js.property(QStringLiteral("previous")).isNull();
-            const QJSValue result = call(QStringLiteral("acceptSample"), {data});
-            if (result.isError())
-                qWarning("acceptSample: %s", qPrintable(result.toString()));
-            set(QStringLiteral("sampleFailed"), false);
-            if (baseline && !result.isError())
-                QTimer::singleShot(BaselineFollowUpMs, this, &Dashboard::sample);
-        }
+        // Rates (CPU, network, disks) compare two readings. After opening, waking or a pause the first is only a
+        // baseline, so take the next one soon rather than a whole refresh interval (5 s or more on battery) later.
+        const QJSValue result = call(QStringLiteral("acceptSample"), {data});
+        if (result.isError())
+            qWarning("acceptSample: %s", qPrintable(result.toString()));
+        set(QStringLiteral("sampleFailed"), false);
+        if (data.property(QStringLiteral("baseline")).toBool() && !result.isError())
+            QTimer::singleShot(BaselineFollowUpMs, this, &Dashboard::sample);
+        return true;
     }, [this] { set(QStringLiteral("sampleFailed"), true); });
 }
 
@@ -649,7 +639,8 @@ void Dashboard::pageChanged()
 void Dashboard::pauseChanged()
 {
     call(QStringLiteral("resetBaseline"));
-    m_js.setProperty(QStringLiteral("cpuBaseline"), cpuCounters(m_engine));
+    const QByteArray stat = procStat();
+    shrew_tracker_reset(tracker.get(), core::bytes(stat), stat.size());
     if (property("paused").toBool())
         stopPing();
     sample();

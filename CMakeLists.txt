@@ -8,14 +8,46 @@ file(RELATIVE_PATH SHREW_DATA_FROM_BIN "${CMAKE_INSTALL_FULL_BINDIR}" "${CMAKE_I
 file(RELATIVE_PATH SHREW_COLLECTORS_FROM_BIN "${CMAKE_INSTALL_FULL_BINDIR}" "${CMAKE_INSTALL_FULL_LIBEXECDIR}/shrew")
 set(SHREW_PYTHON "python3" CACHE STRING "Python for a script collector put in SHREW_COLLECTORS; Shrew's own need none")
 
-# The Linux collectors, in Rust (collectors/). Cargo only rebuilds what changed.
+# Rust: the core every window links (core/), and the Linux collectors (collectors/). Cargo only rebuilds what changed.
 find_program(CARGO cargo HINTS "$ENV{CARGO_HOME}/bin" "$ENV{HOME}/.cargo/bin" REQUIRED)
 set(SHREW_CARGO_DIR "${CMAKE_CURRENT_BINARY_DIR}/cargo")
 set(SHREW_BUILD_COLLECTORS "${SHREW_CARGO_DIR}/release")
-add_custom_target(collectors ALL
-    COMMAND "${CARGO}" build --release --locked --manifest-path "${CMAKE_CURRENT_SOURCE_DIR}/collectors/Cargo.toml"
+if(WIN32 AND NOT MINGW)
+    set(SHREW_CORE_LIB "${SHREW_CARGO_DIR}/release/shrew_core.lib")
+else()
+    set(SHREW_CORE_LIB "${SHREW_CARGO_DIR}/release/libshrew_core.a")
+endif()
+add_custom_target(shrew_core_build
+    COMMAND "${CARGO}" build --release --locked --lib --manifest-path "${CMAKE_CURRENT_SOURCE_DIR}/core/Cargo.toml"
         --target-dir "${SHREW_CARGO_DIR}"
+    BYPRODUCTS "${SHREW_CORE_LIB}"
     USES_TERMINAL VERBATIM)
+add_library(shrew_core STATIC IMPORTED GLOBAL)
+set_target_properties(shrew_core PROPERTIES IMPORTED_LOCATION "${SHREW_CORE_LIB}")
+add_dependencies(shrew_core shrew_core_build)
+# What Rust's standard library needs from the system (cargo rustc -- --print native-static-libs).
+if(WIN32)
+    set_property(TARGET shrew_core PROPERTY INTERFACE_LINK_LIBRARIES ws2_32 userenv ntdll bcrypt advapi32 kernel32)
+else()
+    find_package(Threads REQUIRED)
+    set_property(TARGET shrew_core PROPERTY INTERFACE_LINK_LIBRARIES Threads::Threads ${CMAKE_DL_LIBS} m)
+endif()
+
+# Other systems bring their own collectors (docs/COLLECTORS.md).
+if(WIN32 OR APPLE)
+    set(SHREW_LINUX_COLLECTORS_DEFAULT OFF)
+else()
+    set(SHREW_LINUX_COLLECTORS_DEFAULT ON)
+endif()
+option(SHREW_LINUX_COLLECTORS "Build and install the Linux collectors" ${SHREW_LINUX_COLLECTORS_DEFAULT})
+if(SHREW_LINUX_COLLECTORS)
+    add_custom_target(collectors ALL
+        COMMAND "${CARGO}" build --release --locked --manifest-path "${CMAKE_CURRENT_SOURCE_DIR}/collectors/Cargo.toml"
+            --target-dir "${SHREW_CARGO_DIR}"
+        USES_TERMINAL VERBATIM)
+else()
+    add_custom_target(collectors)
+endif()
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -26,7 +58,7 @@ qt_standard_project_setup(REQUIRES 6.8)
 # The window: everything but main(), so the tests can drive it.
 add_library(shrew_app STATIC src/app/platform.cpp src/app/dashboard.cpp src/app/graphics.cpp)
 target_include_directories(shrew_app PUBLIC src/app)
-target_link_libraries(shrew_app PUBLIC Qt6::Gui Qt6::Qml Qt6::Quick)
+target_link_libraries(shrew_app PUBLIC Qt6::Gui Qt6::Qml Qt6::Quick shrew_core)
 target_link_libraries(shrew_app PRIVATE ${CMAKE_DL_LIBS})  # graphics.cpp loads libvulkan at run time, if present
 target_compile_definitions(shrew_app PUBLIC
     SHREW_VERSION="${PROJECT_VERSION}"
@@ -54,8 +86,10 @@ target_link_libraries(shrew PRIVATE shrew_app)
 add_dependencies(shrew collectors)
 
 install(TARGETS shrew RUNTIME DESTINATION "${CMAKE_INSTALL_BINDIR}")
-install(PROGRAMS "${SHREW_BUILD_COLLECTORS}/sample" "${SHREW_BUILD_COLLECTORS}/diskmap"
-    DESTINATION "${CMAKE_INSTALL_LIBEXECDIR}/shrew")
+if(SHREW_LINUX_COLLECTORS)
+    install(PROGRAMS "${SHREW_BUILD_COLLECTORS}/sample" "${SHREW_BUILD_COLLECTORS}/diskmap"
+        DESTINATION "${CMAKE_INSTALL_LIBEXECDIR}/shrew")
+endif()
 install(DIRECTORY src/ui DESTINATION "${CMAKE_INSTALL_DATADIR}/shrew" FILES_MATCHING PATTERN "*.qml" PATTERN "*.js")
 install(DIRECTORY src/fonts DESTINATION "${CMAKE_INSTALL_DATADIR}/shrew")
 install(FILES "data/${SHREW_APP_ID}.desktop" DESTINATION "${CMAKE_INSTALL_DATADIR}/applications")
@@ -88,8 +122,12 @@ if(BUILD_TESTING)
     add_test(NAME dashboard-smoke COMMAND test_smoke)
     add_test(NAME themes COMMAND test_themes)
     add_test(NAME platform COMMAND test_platform)
-    add_test(NAME collectors COMMAND "${CARGO}" test --release --locked --quiet
-        --manifest-path "${CMAKE_CURRENT_SOURCE_DIR}/collectors/Cargo.toml" --target-dir "${SHREW_CARGO_DIR}")
+    if(SHREW_LINUX_COLLECTORS)
+        add_test(NAME collectors COMMAND "${CARGO}" test --release --locked --quiet
+            --manifest-path "${CMAKE_CURRENT_SOURCE_DIR}/collectors/Cargo.toml" --target-dir "${SHREW_CARGO_DIR}")
+    endif()
+    add_test(NAME core COMMAND "${CARGO}" test --release --locked --quiet
+        --manifest-path "${CMAKE_CURRENT_SOURCE_DIR}/core/Cargo.toml" --target-dir "${SHREW_CARGO_DIR}")
     set_tests_properties(dashboard-smoke themes platform PROPERTIES TIMEOUT 30
         ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software;QT_FORCE_STDERR_LOGGING=1")
     # The Rust crates' licenses must match Cargo.lock. Skipped without Python.

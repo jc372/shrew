@@ -179,8 +179,7 @@ private slots:
 
         // The shrew has its own CPU reading: the 5-second refresh doesn't hold it up.
         dashboard.pulseTimer->stop();
-        dashboard.cpuTimes.reset();
-        dashboard.loads.clear();
+        shrew_mood_reset(dashboard.mood.get());
         window->setProperty("cpuNow", -1);
         dashboard.pulse();
         QTest::qWait(200);
@@ -190,7 +189,7 @@ private slots:
 
         // A busy CPU has to last six seconds to start the rage. These readings are fake.
         window->setProperty("paused", true);
-        dashboard.loads.clear();
+        shrew_mood_clear_loads(dashboard.mood.get());
         const QList<std::pair<QList<double>, bool>> moods = {
             {{95, 95, 95, 95, 95}, false}, {{10, 10, 10, 10, 10, 10}, false}, {{95, 90, 95, 90, 95, 90}, true},
             {{70, 70, 70, 70, 70, 70}, true}, {{20, 20, 20, 20, 20, 20}, false}};
@@ -241,30 +240,7 @@ private slots:
         QCOMPARE(pings[0].toMap().value(QStringLiteral("ms")).toInt(), 5);
         QVERIFY(pings[1].toMap().value(QStringLiteral("ms")).isNull());
 
-        // Two processes of one app are added together; connections opened since the last sample count from zero.
-        const QJSValue first = dashboard.parse(R"({"networkApps": [{"pid": 1, "name": "web", "sockets": {"a": 100}},
-            {"pid": 2, "name": "web", "sockets": {"b": 0}}]})");
-        const QJSValue second = dashboard.parse(R"({"networkApps": [{"pid": 1, "name": "web", "sockets": {"a": 300, "c": 50}},
-            {"pid": 2, "name": "web", "sockets": {"b": 50}}]})");
-        dashboard.call(QStringLiteral("noteApps"), {second, first, 2});
-        const QVariantList apps = list(js.property(QStringLiteral("networkApps")));
-        QCOMPARE(apps.size(), 1);
-        QCOMPARE(apps[0].toMap(), (QVariantMap{{QStringLiteral("name"), QStringLiteral("web")}, {QStringLiteral("rate"), 150},
-                                               {QStringLiteral("connections"), 3}}));
-
-        // Heat slowdowns show at once and stay readable for ten seconds.
-        QJSValue before;
-        const QList<std::tuple<int, QString, int, QStringList>> steps = {
-            {100, QStringLiteral("[]"), 0, {}}, {102, QStringLiteral("[\"GPU\"]"), 0, {QStringLiteral("GPU")}},
-            {104, QStringLiteral("[]"), 1000, {QStringLiteral("CPU")}}, {110, QStringLiteral("[]"), 1000, {QStringLiteral("CPU")}},
-            {120, QStringLiteral("[]"), 1000, {}}};
-        for (const auto &[moment, active, spent, expected] : steps) {
-            const QJSValue sample = dashboard.parse(QStringLiteral(R"({"time": %1, "slowdown": {"active": %2, "cpuMs": %3}})")
-                                                        .arg(moment).arg(active).arg(spent).toUtf8());
-            dashboard.call(QStringLiteral("noteSlowdown"), {sample, moment > 100 ? before : QJSValue(QJSValue::NullValue)});
-            before = sample;
-            QCOMPARE(js.property(QStringLiteral("slowed")).toVariant().toStringList(), expected);
-        }
+        // Apps on the network and heat slowdowns are worked out in the core: see core/src/readings.rs's tests.
 
         // Out of sight, the open page is dropped; coming back rebuilds it with the same choice.
         dashboard.rest();

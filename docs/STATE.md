@@ -37,6 +37,21 @@ App-menu launch and ARM64 native package installation remain unverified for
 
 ## In flight
 
+- Branch `rust-core` (2026-12-11): Shrew's core is a Rust crate, `core/` (`shrew-core`, MIT, no UI toolkit, no
+  hardware access), linked into the window as a static library through a C interface (`core/src/ffi.rs`,
+  `src/app/core.h`). It holds what any window needs, Qt or not: the frame budget, the shrew's mood, ping lines, the
+  router from Linux's route table, the battery check, finding a collector, the Vulkan device choice, and the reading
+  math that was `acceptSample` in the QML (CPU use, rates, drive waits, per-process CPU, disk, GPU and network, apps on
+  the network, heat slowdowns, battery drain, the charts' history). The window hands the collector's raw output to
+  `Tracker::accept` and the QML takes the result; what stays in the QML depends on the window (hidden sensors,
+  translated labels, the screen), including `notePower`'s rows. Checked on the ARM64 Zenbook: all 9 CTest tests and
+  16 core unit tests pass (the smoke test's app and slowdown checks moved to the core's tests), and on three real
+  samples the core's results equal the old QML's in every field (497 processes). Window offscreen at 1 s refresh, 40 s,
+  two runs each against `main`: Processes 2.43 and 2.90 CPU s against 2.38 and 2.55; Overview 1.00 and 1.11 against
+  0.95 and 0.77; peak memory 92-106 MB against 91-109 MB, so no faster yet and within noise or slightly over.
+  CMake builds the core with Cargo on every system; `SHREW_LINUX_COLLECTORS` (off on other systems) replaces
+  swapping Cargo for a no-op, which would now leave the core unbuilt. `processCpuSeconds`, the Vulkan probe and everything that drives Qt stay C++. Not yet built in the Flatpak (the core's crates are a subset of the collectors', so its vendored sources
+  cover them).
 - Branch `power-detail` (merged to `main` 2026-12-10; not yet in a release): the Power page shows what keeps the hardware awake. "What's
   keeping it busy" lists the screen's brightness and refresh rate, each CPU cluster's average clock and time asleep,
   the GPU's time above its lowest clock, memory and cache clocks (devfreq), and network traffic, each from the

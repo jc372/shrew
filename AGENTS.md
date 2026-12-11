@@ -31,7 +31,7 @@ context and read [project state](docs/STATE.md) before changing it.
   the app, through `shrew --panel`, which must not start Qt's GUI: it finds the collectors and hands over to `sample --panel`. Its right-click "Exit Shrew" runs `shrew --quit`, which asks the running window to exit over D-Bus (`Quit` in `session.cpp`) without starting Qt's GUI. The retired widget is the separate one in `jc372/widgets`.
 - Scenes move only through `sceneClock` (20 fps; on battery still by default, the `motion` option `battery`, or 8 fps when set to on; stopped when hidden, paused, or turned off). Any motion keeps the display and GPU awake, which on the A16 can cost more than the window's own CPU.
   Its speed and the rage come from `pulse` in `dashboard.cpp`, once a second, never from the refresh setting.
-  Scenes run at 15 fps; on Overview only the big panel's scene moves, and the window's background holds still. `keepBudget` (`FrameBudget` in `budget.h`) steps them through 15, 11, 7.5 and 5 fps when the window, without its collectors, uses more than its allowance: 6% of one core when the computer is idle, rising with the computer's CPU use to 50% at full load (jc, 2026-12-11), so the scenes never slow down when the computer is busy. It skips the first reading after a start or page change, needs two readings over in a row, keeps the fastest speed that fits, and stops only when 5 fps is far over. `QT_LOGGING_RULES="shrew.budget.info=true"` logs its readings. A monitor must not top its own
+  Scenes run at 15 fps; on Overview only the big panel's scene moves, and the window's background holds still. `keepBudget` (`FrameBudget` in `core/src/budget.rs`) steps them through 15, 11, 7.5 and 5 fps when the window, without its collectors, uses more than its allowance: 6% of one core when the computer is idle, rising with the computer's CPU use to 50% at full load (jc, 2026-12-11), so the scenes never slow down when the computer is busy. It skips the first reading after a start or page change, needs two readings over in a row, keeps the fastest speed that fits, and stops only when 5 fps is far over. `QT_LOGGING_RULES="shrew.budget.info=true"` logs its readings. A monitor must not top its own
   process list: measure the window and its collectors before and after adding anything that runs per sample or frame.
 - Only the open page exists (`LazyPage`). Keep state a page must remember on `monitor`, and add saved choices to
   `Options` in `dashboard.cpp`.
@@ -52,6 +52,10 @@ context and read [project state](docs/STATE.md) before changing it.
 
 ## Where things are
 
+- `core/` — Shrew's core in Rust (`shrew-core`): logic any window needs, with no UI toolkit and no hardware access.
+  `readings.rs` turns a collector's sample into what the window shows (`Tracker::accept`); also the frame budget,
+  mood, ping, router, battery, collector lookup and GPU choice. The Qt window links it as a static library through
+  `ffi.rs` and `src/app/core.h`. Put new logic that isn't about Qt or drawing here, with unit tests.
 - `src/app/` — the C++ application: `main.cpp` (start-up, `--panel`), `dashboard.cpp` (runs collectors, feeds the
   window), `platform.cpp` (files, collectors, ping, router), `session.cpp` (Linux D-Bus single instance).
 - `src/ui/` — Qt Quick dashboard and components.
@@ -73,7 +77,7 @@ context and read [project state](docs/STATE.md) before changing it.
 | --- | --- | --- |
 | C++ compiler | GCC 16.1 | C++20 |
 | Qt | 6.12.1 | Qt 6.8 minimum (Debian 13): Gui, Qml, Quick, plus DBus on Linux and Test for the tests. No PySide6 |
-| Rust | 1.100.1 | 1.85 minimum (Debian 13), set as `rust-version` so Cargo picks dependencies that build with it. `Cargo.lock` is committed; builds use `--locked` |
+| Rust | 1.100.1 | 1.85 minimum (Debian 13), set as `rust-version` so Cargo picks dependencies that build with it. `Cargo.lock` is committed in `collectors/` and `core/`; builds use `--locked`. The core's crates must stay a subset of the collectors' (licenses, Flatpak sources) |
 | CMake | 4.5.1 | Configures the build, tests, installation, and CPack archive |
 | dpkg-deb / RPM | 1.23.11 / 6.0.1 | CPack `DEB` and `RPM` generators. Packages are per architecture now |
 | makepkg | 7.1.0 | CMake generates `build/PKGBUILD` for the local checkout, for `x86_64` and `aarch64` |

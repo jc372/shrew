@@ -1,10 +1,13 @@
 #include "platform.h"
+#include "core.h"
 
 #include <QCoreApplication>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
-#include <QRegularExpression>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
 
 #ifdef Q_OS_WIN
 #include <winsock2.h>
@@ -47,33 +50,26 @@ QString pythonCommand()
 
 std::optional<Command> collectorCommand(const QString &name, const QString &folder)
 {
-    const QDir dir(folder);
-    const QString script = dir.filePath(name + QStringLiteral(".py"));
-    if (QFileInfo(script).isFile())
-        return Command{pythonCommand(), {QStringLiteral("-S"), script}};
-    for (const QString &candidate : {name + QStringLiteral(".exe"), name}) {
-        const QFileInfo program(dir.filePath(candidate));
-        if (program.isFile() && program.isExecutable())
-            return Command{program.filePath(), {}};
-    }
-    return std::nullopt;
+    const QByteArray key = name.toUtf8(), place = folder.toUtf8(), python = pythonCommand().toUtf8();
+    const QByteArray found = core::take(shrew_collector_command(core::bytes(key), key.size(), core::bytes(place), place.size(),
+                                                                core::bytes(python), python.size()));
+    if (found.isEmpty())
+        return std::nullopt;
+    const QJsonObject command = QJsonDocument::fromJson(found).object();
+    QStringList arguments;
+    for (const QJsonValue &argument : command.value(QStringLiteral("arguments")).toArray())
+        arguments.append(argument.toString());
+    return Command{command.value(QStringLiteral("program")).toString(), arguments};
 }
 
 std::optional<PingReply> pingReply(const QString &line)
 {
-    static const QRegularExpression number(QStringLiteral(R"(icmp_seq=(\d+))"));
-    static const QRegularExpression spent(QStringLiteral(R"(time=([\d.]+) ms)"));
-    static const QRegularExpression lost(QStringLiteral("no answer yet|Unreachable|exceeded|prohibited"));
-    const auto key = number.match(line);
-    if (!key.hasMatch())
+    const QByteArray text = line.toUtf8();
+    int32_t number = 0;
+    double ms = 0;
+    if (!shrew_ping_reply(core::bytes(text), text.size(), &number, &ms))
         return std::nullopt;
-    const int sequence = key.captured(1).toInt();
-    const auto time = spent.match(line);
-    if (time.hasMatch())
-        return PingReply{sequence, time.captured(1).toDouble()};
-    if (lost.match(line).hasMatch())
-        return PingReply{sequence, std::nullopt};
-    return std::nullopt;
+    return PingReply{number, ms >= 0 ? std::optional<double>(ms) : std::nullopt};
 }
 
 #ifdef Q_OS_WIN
@@ -108,19 +104,8 @@ QString router(const QString &routeTable)
     QFile file(routeTable);
     if (!file.open(QIODevice::ReadOnly | QIODevice::Text))
         return {};
-    const QStringList lines = QString::fromUtf8(file.readAll()).split(u'\n');
-    for (qsizetype index = 1; index < lines.size(); ++index) {
-        const QStringList cells = lines[index].split(QRegularExpression(QStringLiteral("\\s+")), Qt::SkipEmptyParts);
-        if (cells.size() < 3 || cells[1] != QLatin1String("00000000") || cells[2] == QLatin1String("00000000"))
-            continue;
-        bool ok = false;
-        const quint32 address = cells[2].toUInt(&ok, 16);  // little-endian in the table
-        if (!ok)
-            continue;
-        return QStringLiteral("%1.%2.%3.%4")
-            .arg(address & 0xff).arg((address >> 8) & 0xff).arg((address >> 16) & 0xff).arg(address >> 24);
-    }
-    return {};
+    const QByteArray table = file.readAll();
+    return QString::fromUtf8(core::take(shrew_router_from_table(core::bytes(table), table.size())));
 }
 
 double processCpuSeconds()
@@ -143,20 +128,9 @@ double processCpuSeconds()
 
 std::optional<bool> batteryDischarging(const QString &supplies)
 {
-    const auto text = [](const QString &path) {
-        QFile file(path);
-        return file.open(QIODevice::ReadOnly) ? QString::fromUtf8(file.readAll()).trimmed() : QString();
-    };
-    const QDir folder(supplies);
-    for (const QString &supply : folder.entryList(QDir::Dirs | QDir::NoDotAndDotDot, QDir::Name)) {
-        const QString path = folder.filePath(supply);
-        if (text(path + QStringLiteral("/type")) != QLatin1String("Battery") || text(path + QStringLiteral("/scope")) == QLatin1String("Device"))
-            continue;
-        const QString status = text(path + QStringLiteral("/status"));
-        if (!status.isEmpty())
-            return status == QLatin1String("Discharging");
-    }
-    return std::nullopt;
+    const QByteArray path = supplies.toUtf8();
+    const int32_t state = shrew_battery_discharging(core::bytes(path), path.size());
+    return state < 0 ? std::nullopt : std::optional<bool>(state == 1);
 }
 
 }  // namespace shrew
