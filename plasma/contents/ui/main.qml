@@ -16,6 +16,14 @@ PlasmoidItem {
     readonly property bool hot: (reading.alerts || []).length > 0
 
     Plasmoid.icon: "io.github.jc372.shrew"
+    Plasmoid.contextualActions: [
+        PlasmaCore.Action {
+            text: qsTr("Exit Shrew")
+            icon.name: "application-exit"
+            // The tray icon stays: it only reads the collectors, so it costs nothing while Shrew is closed.
+            onTriggered: executable.connectSource("shrew --quit >/dev/null 2>&1")
+        }
+    ]
     Plasmoid.status: hot ? PlasmaCore.Types.NeedsAttentionStatus : PlasmaCore.Types.ActiveStatus
     toolTipMainText: hot ? qsTr("Shrew · High temperature") : qsTr("Shrew")
     toolTipSubText: {

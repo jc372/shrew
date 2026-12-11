@@ -63,6 +63,20 @@ int main(int argc, char *argv[])
             std::printf("Shrew %s\n", SHREW_VERSION);
             return 0;
         }
+        if (std::strcmp(argv[index], "--quit") == 0) {
+            // The tray's "Exit Shrew". Nothing running is nothing to do.
+#ifdef SHREW_WITH_DBUS
+            int count = 1;
+            QCoreApplication core(count, argv);
+            QDBusConnection bus = QDBusConnection::sessionBus();
+            if (bus.isConnected())
+                shrew::quitExisting(bus);
+            return 0;
+#else
+            std::fprintf(stderr, "%s: --quit needs D-Bus\n", argv[0]);
+            return 1;
+#endif
+        }
     }
     const QByteArray token = qgetenv("XDG_ACTIVATION_TOKEN");  // Qt clears it at startup
     QGuiApplication app(argc, argv);
@@ -70,6 +84,7 @@ int main(int argc, char *argv[])
     parser.setApplicationDescription(QStringLiteral("Shrew system monitor"));
     parser.addHelpOption();
     parser.addOption({QStringLiteral("version"), QStringLiteral("Show the version.")});
+    parser.addOption({QStringLiteral("quit"), QStringLiteral("Close the running Shrew.")});
     parser.process(app);
 
 #ifdef SHREW_WITH_DBUS
