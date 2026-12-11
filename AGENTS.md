@@ -38,6 +38,8 @@ context and read [project state](docs/STATE.md) before changing it.
   Never rename or reformat a saved key: settings must survive every update. Migrate old keys on start, as
   `themeLooks` does, and leave them in place. Tests must never read or write the user's real settings: set
   `XDG_CONFIG_HOME` and `SHREW_STATE_DIR`.
+- Graphics: Vulkan where a real GPU supports it, OpenGL otherwise, with a restart into OpenGL if Vulkan fails late
+  (`graphics.cpp`, `main.cpp`). Never add a hard Vulkan dependency or require Vulkan headers to build.
 - Check digits stay distinct before adding a display font: Pixelify Sans made 5 look like 8.
 - Test rage mode with fake readings, never real CPU load: full load has hard-reset jc's A16 laptop.
 - Package installs, upgrades and removals run `packaging/refresh-session.sh` (closes a running Shrew, restarts Plasma's

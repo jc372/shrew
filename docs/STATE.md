@@ -85,6 +85,14 @@ App-menu launch and ARM64 native package installation remain unverified for
   Overview: about 4.3% of a core, full speed throughout. The allowance grows with the computer's CPU use, from 6% of one
   core idle to 50% at full load. With 13 busy processes (73% of the CPU) the window used about 2.5% against an allowance
   of 38% and never slowed; before, a start-up reading had slowed it to 11 fps for ten minutes. 50% load: full speed.
+- Graphics (2026-12-11): on Linux Shrew draws with Vulkan when the system's Vulkan loader reports a real GPU
+  (integrated first, so a laptop's NVIDIA card stays asleep; never lavapipe or a virtual GPU), else OpenGL as before.
+  `graphics.cpp` checks through libvulkan loaded at run time, with no Vulkan headers or new dependencies. If Vulkan
+  still fails when the window starts, Shrew saves `vulkanFailed` (its version) and restarts itself with OpenGL until
+  the next update. `SHREW_GRAPHICS=opengl|vulkan` overrides; `QSG_RHI_BACKEND` is left to Qt;
+  `QT_LOGGING_RULES="shrew.graphics.info=true"` logs the choice. On the A16 (turnip): Overview 6.2% of a core and
+  149 MB against 7.3% and 181 MB with OpenGL. Checked here: Vulkan by default, OpenGL without a Vulkan driver, and
+  the restart after a forced Vulkan failure. Not yet tried on Intel or NVIDIA.
 - Licensing (2026-12-11): `THIRD-PARTY-NOTICES.md` holds the licenses of the Rust crates built into the collectors
   (MIT, Zlib, Unicode-3.0), with Qt and the fonts. `packaging/third-party-notices.py` writes it from Cargo metadata;
   the `third-party-notices` test fails when it's out of date. Packages install it with `LICENSE`, and About's
