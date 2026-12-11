@@ -31,7 +31,7 @@ ApplicationWindow {
     property string wallpaper: "theme"     // theme, plain, picture, or a scene
     property string wallpaperPicture: ""
     property string outfit: "theme"
-    property string motion: "on"           // "off" stops every animation
+    property string motion: "battery"      // "battery" holds the scene still on battery; "off" stops every animation
     readonly property var look: Themes.find(theme)
     readonly property string shownOutfit: outfit === "theme" ? look.outfit : outfit
     readonly property bool showsPicture: wallpaper === "picture" && picture.status === Image.Ready
@@ -46,7 +46,9 @@ ApplicationWindow {
     // it, ticks slowly on battery, and backs off (`strain`, set by dashboard.cpp) if Shrew gets expensive.
     property bool resting: false
     property int strain: 0
-    readonly property bool moving: motion !== "off" && visible && !resting && !paused && strain < 4
+    // A scene that moves at all keeps the display and GPU from resting: on battery that costs more than Shrew itself.
+    readonly property bool moving: motion !== "off" && !(motion === "battery" && batteryPowered)
+                                   && visible && !resting && !paused && strain < 4
     readonly property int frameMs: (batteryLive.onBattery ? 125 : 50) * (1 + strain)
     property real cpuNow: -1               // the last 3 seconds, or -1 before the first reading
     property real sustainedCpu: 0          // the last 6 seconds
@@ -3854,9 +3856,9 @@ ApplicationWindow {
                     }
                     Choice {
                         label: qsTr("Moving animations")
-                        note: qsTr("Backgrounds and the shrew. They slow down on battery, and slow or stop if Shrew starts using too much CPU.")
-                        options: [{key: "on", title: qsTr("On")}, {key: "off", title: qsTr("Off")}]
-                        current: monitor.motion === "off" ? "off" : "on"
+                        note: qsTr("Backgrounds and the shrew. Any movement keeps the screen and graphics chip awake, so by default they hold still on battery. They also slow or stop if Shrew starts using too much CPU.")
+                        options: [{key: "on", title: qsTr("On")}, {key: "battery", title: qsTr("Still on battery")}, {key: "off", title: qsTr("Off")}]
+                        current: ["on", "battery", "off"].indexOf(monitor.motion) >= 0 ? monitor.motion : "battery"
                         onPicked: key => monitor.setOption("motion", key)
                     }
                     Choice {
