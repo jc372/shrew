@@ -62,27 +62,49 @@ private slots:
 
     void frameBudget()
     {
-        FrameBudget budget(0.06);
+        QCOMPARE(FrameBudget::allowance(-1), 0.06);
+        QCOMPARE(FrameBudget::allowance(0), 0.06);
+        QCOMPARE(FrameBudget::allowance(100), 0.5);
+        QVERIFY(qAbs(FrameBudget::allowance(74) - 0.3856) < 1e-9);
+        FrameBudget budget;
         double now = 0;
-        const auto reading = [&](double share) { return budget.update(share, now += 5); };
+        double allowed = 0.06;
+        const auto reading = [&](double share) { return budget.update(share, now += 5, allowed); };
+        QCOMPARE(reading(0.30), 0);           // start-up isn't counted
         QCOMPARE(reading(0.03), 0);
-        QCOMPARE(reading(0.04), 0);           // a little under: stays
-        QCOMPARE(reading(0.10), 1);           // over: one step slower
+        QCOMPARE(reading(0.12), 0);           // one busy moment: smoothed to 0.066, but only once
+        QCOMPARE(reading(0.03), 0);
+        QCOMPARE(reading(0.10), 0);
+        QCOMPARE(reading(0.10), 1);           // over twice in a row: one step slower
+        QCOMPARE(reading(0.07), 1);
         QCOMPARE(reading(0.07), 2);           // still over at that speed
         for (int index = 0; index < 20; ++index)
             QCOMPARE(reading(0.05), 2);       // fits: settles here, no flapping
         QCOMPARE(reading(0.02), 2);           // lots of room, but the faster speed didn't fit ten minutes ago
         now += 600;
         QCOMPARE(reading(0.02), 1);           // later it tries one step faster
+        QCOMPARE(reading(0.08), 1);
+        QCOMPARE(reading(0.08), 2);
         QCOMPARE(reading(0.08), 2);
         QCOMPARE(reading(0.08), 3);
+        QCOMPARE(reading(0.08), 3);
         QCOMPARE(reading(0.08), 3);           // over, but not by enough to stop
-        QCOMPARE(reading(0.20), 4);           // far over at the slowest speed: stops
+        QCOMPARE(reading(0.20), 3);
+        QCOMPARE(reading(0.20), 4);           // far over at the slowest speed, twice: stops
         QCOMPARE(reading(0.0), 4);
         now += 120;
         QCOMPARE(reading(0.0), 3);            // tries the slowest speed after two minutes
+        // A busier computer allows more: the slower speeds are left at once.
+        allowed = FrameBudget::allowance(74);
+        QCOMPARE(reading(0.10), 2);
+        QCOMPARE(reading(0.10), 1);
+        QCOMPARE(reading(0.10), 0);
+        QCOMPARE(reading(0.30), 0);           // 30% of a core is within the allowance at 74%
+        QCOMPARE(reading(0.30), 0);
+        allowed = 0.06;
         budget.reset();
         QCOMPARE(budget.level(), 0);
+        QCOMPARE(reading(0.50), 0);           // a new page's first reading is skipped too
     }
 
     void powerSource()
