@@ -122,6 +122,7 @@ pub fn hardware() -> (Vec<Value>, Vec<Value>) {
             temperatures.push(json!({"name": if kind.is_empty() { name(&zone) } else { kind }, "value": value, "limit": limit}));
         }
     }
+    let mut slow = crate::slow::SlowSensors::open();
     for chip in glob(&root, "class/hwmon/hwmon*") {
         let chip_path = resolve(&chip);
         let chip_name = Some(read(chip.join("name"))).filter(|text| !text.is_empty()).unwrap_or_else(|| name(&chip));
@@ -137,7 +138,8 @@ pub fn hardware() -> (Vec<Value>, Vec<Value>) {
                 continue;
             }
             for sensor in glob(&chip, &format!("{prefix}*_input")) {
-                let Some(value) = numeric(&sensor, divisor) else { continue };
+                let reading = slow.read(&sensor, divisor);
+                let Some(value) = reading.value else { continue };
                 let file = name(&sensor);
                 let channel = file.split('_').next().unwrap_or_default();
                 let label = Some(read(chip.join(format!("{channel}_label")))).filter(|text| !text.is_empty()).unwrap_or_else(|| channel.into());
@@ -146,15 +148,20 @@ pub fn hardware() -> (Vec<Value>, Vec<Value>) {
                 if !nvme_device.is_empty() {
                     row["device"] = json!(format!("NVMe {nvme_device}"));
                 }
+                if reading.stale {
+                    row["stale"] = json!(true);
+                }
                 if prefix == "temp" { temperatures.push(row) } else { power.push(row) }
             }
         }
     }
+    slow.save();
     (temperatures, power)
 }
 
 pub fn fan_speeds() -> Vec<Value> {
     let mut fans = Vec::new();
+    let mut slow = crate::slow::SlowSensors::open();
     for chip in glob(&sys(), "class/hwmon/hwmon*") {
         let chip_name = Some(read(chip.join("name"))).filter(|text| !text.is_empty()).unwrap_or_else(|| name(&chip));
         // hwmon numbers can change between boots, so the id uses the device path.
@@ -167,11 +174,17 @@ pub fn fan_speeds() -> Vec<Value> {
             let file = name(&sensor);
             let channel = file.trim_end_matches("_input");
             let label = Some(read(chip.join(format!("{channel}_label")))).filter(|text| !text.is_empty()).unwrap_or_else(|| channel.into());
-            let value = numeric(&sensor, 1.0).filter(|value| *value >= 0.0);
-            fans.push(json!({"id": format!("{}:{chip_name}:{channel}", device.display()), "channel": channel,
-                             "name": format!("{chip_name} · {label}"), "value": value}));
+            let reading = slow.read(&sensor, 1.0);
+            let value = reading.value.filter(|value| *value >= 0.0);
+            let mut row = json!({"id": format!("{}:{chip_name}:{channel}", device.display()), "channel": channel,
+                                 "name": format!("{chip_name} · {label}"), "value": value});
+            if reading.stale {
+                row["stale"] = json!(true);
+            }
+            fans.push(row);
         }
     }
+    slow.save();
     fans
 }
 

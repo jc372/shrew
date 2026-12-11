@@ -102,6 +102,10 @@ App-menu launch and ARM64 native package installation remain unverified for
   a sample (line 113 or 69); it fails as often on cfea43a, so it predates this work. CI passes it. `tray-exit` used
   to leave an xdg-desktop-portal behind on every run, spinning at 100% of a core once its bus was gone; it now stops
   everything on its private bus.
+- Slow sensors (2026-12-11): the `dashboard-smoke` flake was not the test. At 10:22 the A16's I2C bus to the ASUS
+  EC failed (kernel: "GPI transfer failed: -5"), after which each asus_glymur_ec read took 1.5-4.6 s and every
+  collector run 3-8 s. The collector now skips a slow chip for ten minutes (`slow.rs`): readings went from 3-8 s to
+  5-35 ms (the first one about 1.6 s), and the smoke test passed 8 of 8 while the EC was still failing.
 - Licensing (2026-12-11): `THIRD-PARTY-NOTICES.md` holds the licenses of the Rust crates built into the collectors
   (MIT, Zlib, Unicode-3.0), with Qt and the fonts. `packaging/third-party-notices.py` writes it from Cargo metadata;
   the `third-party-notices` test fails when it's out of date. Packages install it with `LICENSE`, and About's

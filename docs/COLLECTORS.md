@@ -58,6 +58,14 @@ The field names follow Linux's own today, so other systems fill in the same name
 `collectors/src/sample.rs` is the reference: when this table and the code disagree, the code is right, and this table
 should be fixed.
 
+## Slow sensors
+
+A failing driver can take seconds to answer (on the A16, a broken bus to the ASUS embedded controller took 4.6 s per
+temperature). A hwmon reading (temperature, power or fan) that takes over half a second skips that sensor and the rest of
+its chip for ten minutes: the reading shows the sensor's last value, or `null`, with `"stale": true`. The list is
+`slow-sensors.json` in the runtime folder (`$XDG_RUNTIME_DIR/shrew`, or `SHREW_STATE_DIR`), so a reboot clears it.
+See `collectors/src/slow.rs`.
+
 ## Other modes
 
 `sample --system` (hardware details page), `--battery HOURS` (battery history), `--fans`, `--smart` (drive health),
