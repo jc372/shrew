@@ -118,5 +118,30 @@ set(CPACK_PACKAGE_HOMEPAGE_URL "https://github.com/jc372/shrew")
 set(CPACK_PACKAGING_INSTALL_PREFIX "")
 set(CPACK_SET_DESTDIR OFF)
 set(CPACK_PROJECT_CONFIG_FILE "${CMAKE_CURRENT_SOURCE_DIR}/packaging/CPackOptions.cmake")
+# After installing, upgrading or removing: close a Shrew running from the old files and restart Plasma's shell, so
+# the tray shows the new widget. One script (packaging/refresh-session.sh) for every package format.
+file(READ packaging/refresh-session.sh SHREW_REFRESH)
+file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/shrew.install"
+    "${SHREW_REFRESH}\npost_install() { shrew_refresh_sessions; }\npost_upgrade() { shrew_refresh_sessions; }\n"
+    "post_remove() { shrew_refresh_sessions; }\n")
+file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/package-scripts/postinst"
+    "#!/bin/sh\n${SHREW_REFRESH}\n[ \"$1\" = configure ] && shrew_refresh_sessions\nexit 0\n")
+file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/package-scripts/postrm"
+    "#!/bin/sh\n${SHREW_REFRESH}\n[ \"$1\" = remove ] && shrew_refresh_sessions\nexit 0\n")
+# RPM passes the number of Shrew packages left: 0 after removal, 1 or more during an upgrade, where post already ran.
+file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/package-scripts/rpm-post" "${SHREW_REFRESH}\nshrew_refresh_sessions\nexit 0\n")
+file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/package-scripts/rpm-postun"
+    "${SHREW_REFRESH}\n[ \"$1\" = 0 ] && shrew_refresh_sessions\nexit 0\n")
+file(CHMOD "${CMAKE_CURRENT_BINARY_DIR}/package-scripts/postinst" "${CMAKE_CURRENT_BINARY_DIR}/package-scripts/postrm"
+    FILE_PERMISSIONS OWNER_READ OWNER_WRITE OWNER_EXECUTE GROUP_READ GROUP_EXECUTE WORLD_READ WORLD_EXECUTE)
+set(CPACK_DEBIAN_PACKAGE_CONTROL_EXTRA
+    "${CMAKE_CURRENT_BINARY_DIR}/package-scripts/postinst;${CMAKE_CURRENT_BINARY_DIR}/package-scripts/postrm")
+set(CPACK_RPM_POST_INSTALL_SCRIPT_FILE "${CMAKE_CURRENT_BINARY_DIR}/package-scripts/rpm-post")
+set(CPACK_RPM_POST_UNINSTALL_SCRIPT_FILE "${CMAKE_CURRENT_BINARY_DIR}/package-scripts/rpm-postun")
+# A plain `cmake --install` does the same at its end. Packaging installs into a staging folder and skips it.
+install(CODE "
+    if(\"\$ENV{DESTDIR}\" STREQUAL \"\" AND NOT CMAKE_INSTALL_PREFIX MATCHES \"_CPack_Packages\")
+        execute_process(COMMAND sh -c \". '${CMAKE_CURRENT_SOURCE_DIR}/packaging/refresh-session.sh' && shrew_refresh_sessions\")
+    endif()")
 configure_file(packaging/PKGBUILD.in PKGBUILD @ONLY)
 include(CPack)

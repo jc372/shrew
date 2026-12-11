@@ -79,6 +79,11 @@ App-menu launch and ARM64 native package installation remain unverified for
 - The tray icon's right-click menu has "Exit Shrew" (2026-12-11): it runs `shrew --quit`, which calls `Quit` on the
   running Shrew's D-Bus service and returns at once when none runs. The tray icon itself stays, since it only runs
   the collectors. The `tray-exit` test checks it on a private session bus. Not yet clicked in a real Plasma panel.
+- Installing, upgrading or removing a package (Arch, DEB, RPM) or a plain `cmake --install` runs
+  `packaging/refresh-session.sh` (2026-12-11): it closes any Shrew still running, native or the Python 0.1.2, and
+  restarts `plasma-plasmashell.service` for each logged-in user, so the tray drops the old widget instead of keeping
+  it until the next login. Checked with stubbed commands for user and root runs and the upgrade cases where it must do
+  nothing; the Arch package carries it as its install file. Not yet run by a real `pacman -U`.
 - The tray widget ships with the app. `SHREW_WITH_PLASMA` is on by default, and
   `EnabledByDefault` lets Plasma's tray add Shrew itself the first time it sees it. (It was
   reverted on `release/0.1.1` and restored the same day, 2026-12-08.) The Widgets repo
