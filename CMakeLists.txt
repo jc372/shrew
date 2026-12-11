@@ -90,6 +90,13 @@ if(BUILD_TESTING)
         --manifest-path "${CMAKE_CURRENT_SOURCE_DIR}/collectors/Cargo.toml" --target-dir "${SHREW_CARGO_DIR}")
     set_tests_properties(dashboard-smoke themes platform PROPERTIES TIMEOUT 30
         ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software;QT_FORCE_STDERR_LOGGING=1")
+    find_program(DBUS_DAEMON dbus-daemon)
+    find_program(BUSCTL busctl)
+    if(TARGET Qt6::DBus AND DBUS_DAEMON AND BUSCTL AND NOT WIN32 AND NOT APPLE)
+        add_test(NAME tray-exit COMMAND "${CMAKE_CURRENT_SOURCE_DIR}/tests/app/quit.sh" $<TARGET_FILE:shrew>)
+        set_tests_properties(tray-exit PROPERTIES TIMEOUT 30
+            ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software;QT_FORCE_STDERR_LOGGING=1")
+    endif()
     find_program(DESKTOP_FILE_VALIDATE desktop-file-validate)
     if(DESKTOP_FILE_VALIDATE)
         add_test(NAME desktop-entry COMMAND "${DESKTOP_FILE_VALIDATE}"
