@@ -39,6 +39,7 @@ const QStringList Options = {
     QStringLiteral("heatmapMetric"), QStringLiteral("batteryHours"), QStringLiteral("pingTarget"), QStringLiteral("pingCount"),
 };
 constexpr int RestAfterMs = 4000;
+constexpr int BaselineFollowUpMs = 500;  // the reading after a baseline, so rates show within about a second
 constexpr int PowerCheckMs = 2000;  // how soon a plugged-in charger brings back the normal sampling interval
 
 QString gnomeSetting(const QString &key)
@@ -449,10 +450,15 @@ void Dashboard::sample()
         if (!QFile::exists(QStringLiteral("/proc/stat")) && counters.isArray())
             countCpu(counters.property(0).toNumber(), counters.property(1).toNumber());
         if (m_window->isVisible() && !property("paused").toBool()) {
+            // Rates (CPU, network, disks) compare two readings. After opening, waking or a pause the first is only a
+            // baseline, so take the next one soon rather than a whole refresh interval (5 s or more on battery) later.
+            const bool baseline = m_js.property(QStringLiteral("previous")).isNull();
             const QJSValue result = call(QStringLiteral("acceptSample"), {data});
             if (result.isError())
                 qWarning("acceptSample: %s", qPrintable(result.toString()));
             set(QStringLiteral("sampleFailed"), false);
+            if (baseline && !result.isError())
+                QTimer::singleShot(BaselineFollowUpMs, this, &Dashboard::sample);
         }
     }, [this] { set(QStringLiteral("sampleFailed"), true); });
 }

@@ -3,6 +3,7 @@
 #include "dashboard.h"
 
 #include <QDir>
+#include <QElapsedTimer>
 #include <QFile>
 #include <QGuiApplication>
 #include <QQmlApplicationEngine>
@@ -63,6 +64,8 @@ private slots:
         QQmlApplicationEngine engine;
         QQuickWindow *window = createWindow(*qGuiApp, engine);
         QVERIFY(window);
+        QElapsedTimer opened;
+        opened.start();
         Dashboard dashboard(&engine, window);
         const QJSValue js = dashboard.window();
 
@@ -70,6 +73,11 @@ private slots:
             return window->property("memoryPercent").toDouble() > 0 && !dashboard.jobs.contains(QStringLiteral("system"));
         }, 9000));
         QVERIFY(window->isVisible());
+        // The first CPU figure comes soon after the baseline reading, not a whole refresh interval (5 s here) later.
+        QVERIFY(QTest::qWaitFor([&] {
+            return js.property(QStringLiteral("trends")).property(QStringLiteral("cpu")).property(QStringLiteral("length")).toInt() > 0;
+        }, 9000));
+        QVERIFY2(opened.elapsed() < 4000, qPrintable(QStringLiteral("first CPU figure after %1 ms").arg(opened.elapsed())));
         QVERIFY(!window->property("sampleFailed").toBool());
         QCOMPARE(window->property("page"), window->property("processesPage"));
         QVERIFY(!window->property("processHeatmap").toBool());
