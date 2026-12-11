@@ -67,6 +67,7 @@ context and read [project state](docs/STATE.md) before changing it.
 | CMake | 4.5.1 | Configures the build, tests, installation, and CPack archive |
 | dpkg-deb / RPM | 1.23.11 / 6.0.1 | CPack `DEB` and `RPM` generators. Packages are per architecture now |
 | makepkg | 7.1.0 | CMake generates `build/PKGBUILD` for the local checkout, for `x86_64` and `aarch64` |
+| Flatpak / flatpak-builder | 1.18.4 / 1.4.12 | Optional local preview (`docs/flatpak.md`), KDE runtime 6.10 with the Rust SDK extension |
 
 CTest sets `QT_QPA_PLATFORM=offscreen`, `QT_QUICK_BACKEND=software`, and
 `QT_FORCE_STDERR_LOGGING=1`. The app finds collectors in `SHREW_COLLECTORS`, then the installed `libexec/shrew`, then the
