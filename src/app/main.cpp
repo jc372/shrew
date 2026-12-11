@@ -85,13 +85,19 @@ int main(int argc, char *argv[])
     parser.addHelpOption();
     parser.addOption({QStringLiteral("version"), QStringLiteral("Show the version.")});
     parser.addOption({QStringLiteral("quit"), QStringLiteral("Close the running Shrew.")});
+    const QCommandLineOption pageOption(QStringLiteral("page"),
+        QStringLiteral("Open on this page: overview, processes, cpu, gpu, power, storage, diskmap, network, sensors, system, "
+                       "aio, customize, or about."), QStringLiteral("page"));
+    parser.addOption(pageOption);
+    parser.addOption({QStringLiteral("about"), QStringLiteral("Open on About Shrew (the same as --page about).")});
     parser.process(app);
+    const QString page = parser.isSet(QStringLiteral("about")) ? QStringLiteral("about") : parser.value(pageOption);
 
 #ifdef SHREW_WITH_DBUS
     QDBusConnection bus = QDBusConnection::sessionBus();
     const bool registered = bus.isConnected() && bus.registerService(QString::fromLatin1(shrew::AppId));
     if (bus.isConnected() && !registered)
-        return shrew::openExisting(bus, QString::fromUtf8(token)) ? 0 : 1;
+        return shrew::openExisting(bus, QString::fromUtf8(token), page) ? 0 : 1;
 #endif
 
     QQmlApplicationEngine engine;
@@ -108,6 +114,7 @@ int main(int argc, char *argv[])
         return 1;
     }
 #endif
+    dashboard.showPage(page);
     const int result = app.exec();
     dashboard.close();
     return result;

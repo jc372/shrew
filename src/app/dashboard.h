@@ -39,6 +39,7 @@ public:
     QJSValue parse(const QByteArray &json);  // JSON text to a JavaScript value, or an error value
     QJSValue window() const { return m_js; }
     void open(const QString &token = {});
+    void showPage(const QString &page);  // a page key, or "about" for the About section of Customize
     void close();
 
     // State the tests look at.

@@ -435,6 +435,12 @@ void Dashboard::open(const QString &token)
     m_window->requestActivate();
 }
 
+void Dashboard::showPage(const QString &page)
+{
+    if (!page.isEmpty())
+        call(QStringLiteral("showPage"), {page});
+}
+
 void Dashboard::refreshDashboard()
 {
     run(QStringLiteral("system"), {QStringLiteral("--system")}, [this](const QJSValue &data) { set(QStringLiteral("system"), data); });

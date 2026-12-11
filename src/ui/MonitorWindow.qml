@@ -152,6 +152,16 @@ ApplicationWindow {
     readonly property var tabs: pageKeys.map((key, index) => ({key: key, title: pageTitles[index], page: index}))
         .filter(tab => (tab.page !== powerPage || hasBattery) && (tab.page !== aioPage || aioEnabled))
     function pageIndex(key) { return Math.max(0, pageKeys.indexOf(key)) }
+    // Opened from the tray's Configure and About, or `shrew --page`: a page key, or "about" for the end of Customize.
+    property bool aboutRequested: false
+    function showPage(key) {
+        const index = key === "about" ? customizePage : pageKeys.indexOf(key)
+        if (!tabs.some(tab => tab.page === index))
+            return
+        page = index
+        aboutRequested = key === "about"
+    }
+    readonly property string sourceUrl: "https://github.com/jc372/shrew"
 
     // View options, saved by dashboard.cpp.
     property string startPage: "overview"    // a page key, or "last"
@@ -3740,6 +3750,15 @@ ApplicationWindow {
                 page: monitor.customizePage
             PageScroll {
                 id: customize
+                // The tray's "About Shrew" lands here, scrolled down once the page has laid out.
+                Timer {
+                    interval: 150
+                    running: monitor.aboutRequested
+                    onTriggered: {
+                        customize.scrollTo(aboutPanel.y)
+                        monitor.aboutRequested = false
+                    }
+                }
                 ColumnLayout {
                     width: parent.width
                     spacing: 12
@@ -3874,6 +3893,68 @@ ApplicationWindow {
                         onPicked: key => {
                             monitor.setOption("processView", key)
                             monitor.processHeatmap = key === "heatmap"
+                        }
+                    }
+
+                    SectionTitle { text: qsTr("About") }
+                    Panel {
+                        id: aboutPanel
+                        objectName: "aboutPanel"
+                        implicitHeight: aboutBody.implicitHeight + 28
+                        ColumnLayout {
+                            id: aboutBody
+                            anchors.left: parent.left
+                            anchors.right: parent.right
+                            anchors.top: parent.top
+                            anchors.margins: 14
+                            spacing: 10
+                            RowLayout {
+                                spacing: 12
+                                ShrewIcon {
+                                    Layout.preferredWidth: 44
+                                    Layout.preferredHeight: 44
+                                    ink: monitor.ink
+                                    alert: monitor.ink
+                                }
+                                ColumnLayout {
+                                    spacing: 2
+                                    Heading { text: "Shrew"; size: 22 }
+                                    Caption { text: qsTr("Version %1").arg(Qt.application.version) }
+                                }
+                            }
+                            Label {
+                                Layout.fillWidth: true
+                                text: qsTr("A system monitor for Linux: what your computer is doing, what it's made of, and what keeps it busy.")
+                                color: monitor.ink
+                                wrapMode: Text.Wrap
+                                textFormat: Text.PlainText
+                            }
+                            InfoGrid {
+                                Layout.fillWidth: true
+                                rows: [
+                                    {label: qsTr("License"), value: qsTr("Free and open source under the MIT license. The Shrew name, mascot and icon identify the official app.")},
+                                    {label: qsTr("Fonts"), value: qsTr("Audiowide, Bangers, Fredoka, Press Start 2P and VT323, under the SIL Open Font License")},
+                                    {label: qsTr("Running on"), value: [monitor.osSummary, monitor.system.kernel ? "Linux " + monitor.system.kernel : ""].filter(Boolean).join(" · ")},
+                                ].filter(row => row.value)
+                            }
+                            Flow {
+                                Layout.fillWidth: true
+                                spacing: 8
+                                ActionButton {
+                                    text: qsTr("Website")
+                                    onClicked: Qt.openUrlExternally(monitor.sourceUrl)
+                                }
+                                ActionButton {
+                                    text: qsTr("Report a problem")
+                                    onClicked: Qt.openUrlExternally(monitor.sourceUrl + "/issues")
+                                }
+                                ActionButton {
+                                    objectName: "copyVersion"
+                                    text: qsTr("Copy version details")
+                                    onClicked: monitor.copyText(["Shrew " + Qt.application.version, monitor.osSummary,
+                                        monitor.system.kernel ? "Linux " + monitor.system.kernel : "", monitor.system.arch || ""].filter(Boolean).join("\n"))
+                                }
+                            }
                         }
                     }
                 }
