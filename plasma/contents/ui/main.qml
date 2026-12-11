@@ -16,7 +16,22 @@ PlasmoidItem {
     readonly property bool hot: (reading.alerts || []).length > 0
 
     Plasmoid.icon: "io.github.jc372.shrew"
+    // Shrew's settings live in the app, so Configure opens its Customize page. Plasma's own Configure dialog would
+    // only offer a keyboard shortcut and an About page, and it would sit below Exit.
     Plasmoid.contextualActions: [
+        PlasmaCore.Action {
+            text: qsTr("Configure Shrew…")
+            icon.name: "configure"
+            onTriggered: root.openDashboard("customize")
+        },
+        PlasmaCore.Action {
+            text: qsTr("About Shrew")
+            icon.name: "help-about"
+            onTriggered: root.openDashboard("about")
+        },
+        PlasmaCore.Action {
+            isSeparator: true
+        },
         PlasmaCore.Action {
             text: qsTr("Exit Shrew")
             icon.name: "application-exit"
@@ -24,6 +39,7 @@ PlasmoidItem {
             onTriggered: executable.connectSource("shrew --quit >/dev/null 2>&1")
         }
     ]
+    Component.onCompleted: Plasmoid.removeInternalAction("configure")
     Plasmoid.status: hot ? PlasmaCore.Types.NeedsAttentionStatus : PlasmaCore.Types.ActiveStatus
     toolTipMainText: hot ? qsTr("Shrew · High temperature") : qsTr("Shrew")
     toolTipSubText: {
@@ -57,15 +73,18 @@ PlasmoidItem {
         executable.connectSource(pending)
     }
 
-    function openDashboard() {
+    // `page` is a page key, or "about". A running Shrew comes forward on that page.
+    function openDashboard(page) {
         expanded = false
         // kstart puts Shrew in its own scope, so it outlives a Plasma restart.
-        executable.connectSource("kstart --application io.github.jc372.shrew >/dev/null 2>&1 || setsid -f shrew >/dev/null 2>&1")
+        const command = page ? "shrew --page " + page : "shrew"
+        executable.connectSource(page ? "kstart -- " + command + " >/dev/null 2>&1 || setsid -f " + command + " >/dev/null 2>&1"
+                                      : "kstart --application io.github.jc372.shrew >/dev/null 2>&1 || setsid -f shrew >/dev/null 2>&1")
     }
 
     onExpandedChanged: {
         if (expanded)
-            Qt.callLater(root.openDashboard)
+            Qt.callLater(root.openDashboard, "")
     }
 
     P5Support.DataSource {

@@ -20,6 +20,7 @@ public:
 
 public slots:
     void Open(const QString &token);
+    void OpenPage(const QString &token, const QString &page);  // a page key, or "about"
     void Quit();
 
 private:
@@ -27,8 +28,8 @@ private:
 };
 
 inline constexpr auto BusPath = "/io/github/jc372/shrew";
-// Ask the running Shrew to come forward. Returns whether it answered.
-bool openExisting(QDBusConnection &bus, const QString &token);
+// Ask the running Shrew to come forward, on `page` if given. Returns whether it answered.
+bool openExisting(QDBusConnection &bus, const QString &token, const QString &page = {});
 // Ask the running Shrew to exit. Returns whether one was running.
 bool quitExisting(QDBusConnection &bus);
 

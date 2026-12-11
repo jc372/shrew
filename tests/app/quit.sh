@@ -1,5 +1,6 @@
 #!/bin/bash
-# The tray's "Exit Shrew": `shrew --quit` closes the running window over D-Bus, and does nothing when none runs.
+# The tray's menu: `shrew --about` (and --page) reach the running window over D-Bus, and `shrew --quit` closes it,
+# doing nothing when none runs.
 # It starts its own session bus, so it never touches a real Shrew. Services the bus starts (portals) get no output to
 # hold open, or CTest would wait for them.
 set -u
@@ -15,6 +16,9 @@ for _ in $(seq 100); do
     kill -0 $pid 2>/dev/null || { echo "Shrew stopped before registering on D-Bus"; exit 1; }
     sleep 0.1
 done
+# A second launch with a page hands it to the running window (the tray's Configure and About) and exits.
+timeout 10 "$shrew" --about || { echo "--about didn't reach the running Shrew"; exit 1; }
+kill -0 $pid 2>/dev/null || { echo "Shrew stopped after --about"; exit 1; }
 "$shrew" --quit || { echo "--quit failed with Shrew running"; exit 1; }
 for _ in $(seq 50); do kill -0 $pid 2>/dev/null || break; sleep 0.1; done
 if kill -0 $pid 2>/dev/null; then echo "Shrew still running after --quit"; exit 1; fi

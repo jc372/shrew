@@ -6,6 +6,7 @@
 #include <QFile>
 #include <QGuiApplication>
 #include <QQmlApplicationEngine>
+#include <QQuickItem>
 #include <QQuickWindow>
 #include <QTemporaryDir>
 #include <QTest>
@@ -256,6 +257,24 @@ private slots:
         QVERIFY(!window->findChild<QObject *>(QStringLiteral("pumpSensorPicker")));
         dashboard.wake();
         QVERIFY(window->findChild<QObject *>(QStringLiteral("pumpSensorPicker")));
+
+        // The tray's Configure and About open Customize, About scrolled into view. Unknown pages change nothing.
+        dashboard.showPage(QStringLiteral("system"));
+        QCOMPARE(window->property("page"), window->property("systemPage"));
+        dashboard.showPage(QStringLiteral("nowhere"));
+        QCOMPARE(window->property("page"), window->property("systemPage"));
+        dashboard.showPage(QStringLiteral("about"));
+        QCOMPARE(window->property("page"), window->property("customizePage"));
+        QVERIFY(QTest::qWaitFor([&] { return !window->property("aboutRequested").toBool(); }, 3000));
+        QQuickItem *about = window->findChild<QQuickItem *>(QStringLiteral("aboutPanel"));
+        QVERIFY(about);
+        const QPointF top = about->mapToItem(window->contentItem(), QPointF(0, 0));
+        QVERIFY2(top.y() < window->height(), "About is scrolled into view");
+        QVERIFY(window->findChild<QObject *>(QStringLiteral("copyVersion")));
+        dashboard.showPage(QStringLiteral("customize"));
+        QCOMPARE(window->property("page"), window->property("customizePage"));
+        dashboard.showPage(QStringLiteral("aio"));  // the page the restored window below expects to reopen on
+        QCOMPARE(window->property("page"), window->property("aioPage"));
 
         {
             QQmlApplicationEngine restoredEngine;

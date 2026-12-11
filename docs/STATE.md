@@ -76,7 +76,11 @@ App-menu launch and ARM64 native package installation remain unverified for
   a Games page". It was never tried with a real game.
 - Tried 2026-12-08, not kept: `setPersistentGraphics(False)` plus `setPersistentSceneGraph(False)` to free graphics
   memory while minimized. No saving the first time, about 9 MB the second, and more memory while open.
-- The tray icon's right-click menu has "Exit Shrew" (2026-12-11): it runs `shrew --quit`, which calls `Quit` on the
+- The tray icon's right-click menu (2026-12-11): "Configure Shrew…" and "About Shrew" open the app on Customize and
+  on its About section (`shrew --page customize`, `shrew --about`; a running Shrew gets them over D-Bus as
+  `OpenPage`), then "Exit Shrew" at the bottom. Plasma's own Configure entry is removed: its dialog only offered a
+  keyboard shortcut and an About page, and the tray puts it below the widget's own items.
+- "Exit Shrew": it runs `shrew --quit`, which calls `Quit` on the
   running Shrew's D-Bus service and returns at once when none runs. The tray icon itself stays, since it only runs
   the collectors. The `tray-exit` test checks it on a private session bus. Not yet clicked in a real Plasma panel.
 - Installing, upgrading or removing a package (Arch, DEB, RPM) or a plain `cmake --install` runs
