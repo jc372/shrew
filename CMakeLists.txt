@@ -62,7 +62,8 @@ install(FILES "data/${SHREW_APP_ID}.metainfo.xml" DESTINATION "${CMAKE_INSTALL_D
 install(FILES "data/${SHREW_APP_ID}.svg"
     DESTINATION "${CMAKE_INSTALL_DATADIR}/icons/hicolor/scalable/apps")
 install(FILES "data/${SHREW_APP_ID}.svg" DESTINATION "${CMAKE_INSTALL_DATADIR}/shrew")
-install(FILES LICENSE DESTINATION "${CMAKE_INSTALL_DATADIR}/licenses/shrew")
+install(FILES LICENSE THIRD-PARTY-NOTICES.md DESTINATION "${CMAKE_INSTALL_DATADIR}/licenses/shrew")
+install(FILES THIRD-PARTY-NOTICES.md DESTINATION "${CMAKE_INSTALL_DATADIR}/shrew")  # About's "Licenses" opens it
 
 option(SHREW_WITH_PLASMA "Bundle the Plasma 6 tray widget with Shrew" ON)
 if(SHREW_WITH_PLASMA)
@@ -90,6 +91,12 @@ if(BUILD_TESTING)
         --manifest-path "${CMAKE_CURRENT_SOURCE_DIR}/collectors/Cargo.toml" --target-dir "${SHREW_CARGO_DIR}")
     set_tests_properties(dashboard-smoke themes platform PROPERTIES TIMEOUT 30
         ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software;QT_FORCE_STDERR_LOGGING=1")
+    # The Rust crates' licenses must match Cargo.lock. Skipped without Python.
+    find_package(Python3 COMPONENTS Interpreter)
+    if(Python3_FOUND)
+        add_test(NAME third-party-notices COMMAND "${Python3_EXECUTABLE}"
+            "${CMAKE_CURRENT_SOURCE_DIR}/packaging/third-party-notices.py" --check)
+    endif()
     find_program(DBUS_DAEMON dbus-daemon)
     find_program(BUSCTL busctl)
     if(TARGET Qt6::DBus AND DBUS_DAEMON AND BUSCTL AND NOT WIN32 AND NOT APPLE)

@@ -283,6 +283,7 @@ private slots:
         const QPointF top = about->mapToItem(window->contentItem(), QPointF(0, 0));
         QVERIFY2(top.y() < window->height(), "About is scrolled into view");
         QVERIFY(window->findChild<QObject *>(QStringLiteral("copyVersion")));
+        QVERIFY(window->property("noticesUrl").toUrl().isLocalFile());  // About's "Licenses" has a file to open
         dashboard.showPage(QStringLiteral("customize"));
         QCOMPARE(window->property("page"), window->property("customizePage"));
         dashboard.showPage(QStringLiteral("aio"));  // the page the restored window below expects to reopen on

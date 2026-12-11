@@ -172,6 +172,7 @@ ApplicationWindow {
         aboutRequested = key === "about"
     }
     readonly property string sourceUrl: "https://github.com/jc372/shrew"
+    property url noticesUrl    // THIRD-PARTY-NOTICES.md, set by dashboard.cpp
 
     // View options, saved by dashboard.cpp.
     property string startPage: "overview"    // a page key, or "last"
@@ -4049,6 +4050,12 @@ ApplicationWindow {
                                 ActionButton {
                                     text: qsTr("Report a problem")
                                     onClicked: Qt.openUrlExternally(monitor.sourceUrl + "/issues")
+                                }
+                                ActionButton {
+                                    objectName: "licenses"
+                                    visible: monitor.noticesUrl.toString() !== ""
+                                    text: qsTr("Licenses")
+                                    onClicked: Qt.openUrlExternally(monitor.noticesUrl)
                                 }
                                 ActionButton {
                                     objectName: "copyVersion"

@@ -85,6 +85,13 @@ QQuickWindow *createWindow(QGuiApplication &app, QQmlApplicationEngine &engine)
         return nullptr;
     const QRect screen = app.primaryScreen()->availableGeometry();
     window->resize(std::min(window->width(), screen.width()), std::min(window->height(), screen.height()));
+    // About's "Licenses": installed next to ui/, or at the top of the source tree.
+    for (const QString &path : {dataDir() + QStringLiteral("/THIRD-PARTY-NOTICES.md"), dataDir() + QStringLiteral("/../THIRD-PARTY-NOTICES.md")}) {
+        if (QFile::exists(path)) {
+            window->setProperty("noticesUrl", QUrl::fromLocalFile(QDir::cleanPath(path)));
+            break;
+        }
+    }
     return window;
 }
 
