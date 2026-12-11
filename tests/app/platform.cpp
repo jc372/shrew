@@ -1,5 +1,6 @@
 // Choosing a collector, reading ping output, finding the router, and whether the computer runs on its battery.
 #include "budget.h"
+#include "graphics.h"
 #include "platform.h"
 
 #include <QDir>
@@ -58,6 +59,18 @@ private slots:
         table.close();
         QCOMPARE(router(table.fileName()), QStringLiteral("192.0.2.1"));
         QCOMPARE(router(folder.filePath(QStringLiteral("missing"))), QString());
+    }
+
+    void vulkanDevice()
+    {
+        using enum GpuType;
+        QCOMPARE(pickVulkanDevice({}), -1);
+        QCOMPARE(pickVulkanDevice({Cpu}), -1);                       // lavapipe alone: OpenGL is faster
+        QCOMPARE(pickVulkanDevice({Virtual}), -1);
+        QCOMPARE(pickVulkanDevice({Discrete}), 0);
+        QCOMPARE(pickVulkanDevice({Discrete, Integrated}), 1);       // a laptop's NVIDIA card stays asleep
+        QCOMPARE(pickVulkanDevice({Cpu, Integrated, Discrete}), 1);
+        QCOMPARE(pickVulkanDevice({Cpu, Discrete}), 1);
     }
 
     void frameBudget()

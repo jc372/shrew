@@ -1,8 +1,12 @@
 // Shrew: the standalone window. Collectors run as separate programs (docs/COLLECTORS.md).
 #include "dashboard.h"
+#include "graphics.h"
 #include "platform.h"
 
 #include <QCommandLineParser>
+#include <QLoggingCategory>
+#include <QProcess>
+#include <QSettings>
 #include <QGuiApplication>
 #include <QQmlApplicationEngine>
 #include <QQuickWindow>
@@ -21,6 +25,9 @@
 #endif
 
 namespace {
+
+// QT_LOGGING_RULES="shrew.graphics.info=true" says whether Shrew draws with Vulkan or OpenGL, and why.
+Q_LOGGING_CATEGORY(lcGraphics, "shrew.graphics", QtWarningMsg)
 
 #ifdef __linux__
 // The tray asks for a reading every few seconds: run the panel collector without starting Qt.
@@ -131,12 +138,41 @@ int main(int argc, char *argv[])
         return shrew::openExisting(bus, QString::fromUtf8(token), page) ? 0 : 1;
 #endif
 
+    QSettings settings(QStringLiteral("jc372"), QStringLiteral("Shrew Standalone"));
+    qCInfo(lcGraphics, "%s", qPrintable(shrew::chooseGraphics(settings.value(QStringLiteral("vulkanFailed")).toString())));
+
     QQmlApplicationEngine engine;
     QQuickWindow *window = shrew::createWindow(app, engine);
     if (!window) {
         std::fprintf(stderr, "Unable to load the Shrew dashboard\n");
         return 1;
     }
+    // If the graphics can't start (a Vulkan driver that fails late), remember it for this version and start again with
+    // OpenGL, instead of Qt's default of aborting.
+    QObject::connect(window, &QQuickWindow::sceneGraphError, &app, [&](QQuickWindow::SceneGraphError, const QString &message) {
+        qWarning("Shrew: the graphics failed to start: %s", qPrintable(message));
+        if (QQuickWindow::graphicsApi() != QSGRendererInterface::Vulkan) {
+            QCoreApplication::exit(1);
+            return;
+        }
+        settings.setValue(QStringLiteral("vulkanFailed"), QStringLiteral(SHREW_VERSION));
+        settings.sync();
+#ifdef SHREW_WITH_DBUS
+        if (registered)
+            bus.unregisterService(QString::fromLatin1(shrew::AppId));
+#endif
+        QStringList arguments = QCoreApplication::arguments().mid(1);
+        if (!page.isEmpty() && !arguments.contains(QStringLiteral("--page")))
+            arguments << QStringLiteral("--page") << page;
+        QProcess again;
+        again.setProgram(QCoreApplication::applicationFilePath());
+        again.setArguments(arguments);
+        QProcessEnvironment environment = QProcessEnvironment::systemEnvironment();
+        environment.insert(QStringLiteral("SHREW_GRAPHICS"), QStringLiteral("opengl"));  // never Vulkan again, even if forced
+        again.setProcessEnvironment(environment);
+        again.startDetached();
+        QCoreApplication::exit(0);
+    }, Qt::QueuedConnection);
     shrew::Dashboard dashboard(&engine, window);
 #ifdef SHREW_WITH_DBUS
     shrew::SessionService service(&dashboard);

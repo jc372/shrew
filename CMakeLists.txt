@@ -24,9 +24,10 @@ find_package(Qt6 6.8 QUIET OPTIONAL_COMPONENTS DBus Test)
 qt_standard_project_setup(REQUIRES 6.8)
 
 # The window: everything but main(), so the tests can drive it.
-add_library(shrew_app STATIC src/app/platform.cpp src/app/dashboard.cpp)
+add_library(shrew_app STATIC src/app/platform.cpp src/app/dashboard.cpp src/app/graphics.cpp)
 target_include_directories(shrew_app PUBLIC src/app)
 target_link_libraries(shrew_app PUBLIC Qt6::Gui Qt6::Qml Qt6::Quick)
+target_link_libraries(shrew_app PRIVATE ${CMAKE_DL_LIBS})  # graphics.cpp loads libvulkan at run time, if present
 target_compile_definitions(shrew_app PUBLIC
     SHREW_VERSION="${PROJECT_VERSION}"
     SHREW_DATA_FROM_BIN="${SHREW_DATA_FROM_BIN}"
