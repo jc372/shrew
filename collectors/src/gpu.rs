@@ -36,7 +36,7 @@ fn clock_state(path: &Path) -> Option<f64> {
 }
 
 /// Milliseconds spent at each clock since boot, from devfreq's trans_stat: [[MHz, ms], ...].
-fn clock_residency(devfreq: &Path) -> Vec<(f64, i64)> {
+pub(crate) fn clock_residency(devfreq: &Path) -> Vec<(f64, i64)> {
     let mut rows: Vec<(f64, i64)> = read(devfreq.join("trans_stat"))
         .lines()
         .filter_map(|line| regex!(r"^\*?\s*(\d+):.*?(\d+)\s*$").captures(line))

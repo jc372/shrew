@@ -28,12 +28,13 @@ namespace {
 // Everything the window remembers between launches.
 const QStringList Options = {
     QStringLiteral("startPage"), QStringLiteral("lastPage"), QStringLiteral("processView"), QStringLiteral("coreView"),
-    QStringLiteral("sensorView"), QStringLiteral("hiddenSensors"), QStringLiteral("refreshMs"), QStringLiteral("aioEnabled"),
-    QStringLiteral("pumpSensorId"), QStringLiteral("theme"), QStringLiteral("wallpaper"), QStringLiteral("wallpaperPicture"),
+    QStringLiteral("sensorView"), QStringLiteral("hiddenSensors"), QStringLiteral("refreshMs"), QStringLiteral("batteryRefreshMs"),
+    QStringLiteral("aioEnabled"), QStringLiteral("pumpSensorId"), QStringLiteral("theme"), QStringLiteral("wallpaper"), QStringLiteral("wallpaperPicture"),
     QStringLiteral("outfit"), QStringLiteral("motion"), QStringLiteral("sortKey"), QStringLiteral("descending"),
     QStringLiteral("heatmapMetric"), QStringLiteral("batteryHours"), QStringLiteral("pingTarget"), QStringLiteral("pingCount"),
 };
 constexpr int RestAfterMs = 4000;
+constexpr int PowerCheckMs = 2000;  // how soon a plugged-in charger brings back the normal sampling interval
 constexpr double CpuBudget = 0.06;  // of one core, for the window. Collectors follow the refresh setting, so they don't count.
 
 QString gnomeSetting(const QString &key)
@@ -117,14 +118,22 @@ Dashboard::Dashboard(QQmlApplicationEngine *engine, QQuickWindow *window, QObjec
     connect(window, SIGNAL(pageChanged()), this, SLOT(pageChanged()));
     connect(window, SIGNAL(pausedChanged()), this, SLOT(pauseChanged()));
     connect(window, SIGNAL(batteryHoursChanged()), this, SLOT(battery()));
-    connect(window, SIGNAL(refreshMsChanged()), this, SLOT(setInterval()));
+    connect(window, SIGNAL(sampleMsChanged()), this, SLOT(setInterval()));
     connect(window, SIGNAL(startPing()), this, SLOT(startPing()));
     connect(window, SIGNAL(stopPing()), this, SLOT(stopPing()));
 
     liveTimer = new QTimer(this);
-    liveTimer->setInterval(property("refreshMs").toInt());
+    liveTimer->setInterval(property("sampleMs").toInt());
     connect(liveTimer, &QTimer::timeout, this, &Dashboard::sample);
     liveTimer->start();
+    // Samples slow down on battery, so the charger is noticed here rather than at the next slow sample.
+    powerSource = [] { return batteryDischarging(); };
+    discharging = powerSource();
+    powerTimer = new QTimer(this);
+    powerTimer->setInterval(PowerCheckMs);
+    connect(powerTimer, &QTimer::timeout, this, &Dashboard::checkPower);
+    if (discharging.has_value())
+        powerTimer->start();
     m_sensorTimer = new QTimer(this);
     m_sensorTimer->setInterval(15000);
     connect(m_sensorTimer, &QTimer::timeout, this, &Dashboard::sensors);
@@ -195,7 +204,7 @@ void Dashboard::rest()
     m_window->setProperty("resting", true);
     m_window->setProperty("cpuNow", -1);  // don't come back in an old mood
     m_window->setProperty("sustainedCpu", 0);
-    liveTimer->setInterval(std::max(5000, property("refreshMs").toInt()));
+    liveTimer->setInterval(std::max(5000, property("sampleMs").toInt()));
     QTimer::singleShot(500, this, &Dashboard::trim);
 }
 
@@ -397,6 +406,9 @@ void Dashboard::sample()
     // Listing every process is the most expensive reading, so only the page that shows them asks.
     if (!resting && page == property("processesPage").toInt())
         arguments << QStringLiteral("--process-gpu");
+    // The power page ranks apps, so it lists processes too, with GPU time but not network connections.
+    else if (!resting && page == property("powerPage").toInt())
+        arguments << QStringLiteral("--power");
     else
         arguments << QStringLiteral("--quick");
 
@@ -533,7 +545,17 @@ void Dashboard::startPing()
 
 void Dashboard::setInterval()
 {
-    liveTimer->setInterval(property("refreshMs").toInt());
+    // Hidden, it samples every 5 s at most often, as rest() set.
+    liveTimer->setInterval(std::max(property("resting").toBool() ? 5000 : 0, property("sampleMs").toInt()));
+}
+
+void Dashboard::checkPower()
+{
+    const std::optional<bool> now = powerSource();
+    if (now != discharging) {
+        discharging = now;
+        sample();  // its battery reading switches the interval
+    }
 }
 
 void Dashboard::pageChanged()
@@ -574,6 +596,7 @@ void Dashboard::close()
     stopPing();
     liveTimer->stop();
     m_sensorTimer->stop();
+    powerTimer->stop();
     m_budgetTimer->stop();
     pulseTimer->stop();
     m_restTimer->stop();

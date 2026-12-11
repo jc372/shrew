@@ -2,7 +2,7 @@
 
 use crate::gpu::graphics_devices;
 use crate::network::{network_apps, sockets_now, wifi_links};
-use crate::power::{battery_supplies, battery_sysfs};
+use crate::power::{battery_supplies, battery_sysfs, power_parts};
 use crate::sensors::{display_temperatures, hardware, slowdowns};
 use crate::util::*;
 use serde_json::{json, Map, Value};
@@ -19,6 +19,7 @@ pub struct Options {
     pub process_graphics: bool,
     pub apps: bool,
     pub wifi: bool,
+    pub power: bool,
 }
 
 /// Bytes read from and written to drives. Only your own processes are readable.
@@ -59,11 +60,11 @@ fn process_gpu(entry: &str, seen: &mut HashSet<(Option<String>, Option<String>)>
     engines.values().filter_map(Value::as_i64).max().map_or(Value::Null, |busiest| json!(busiest))
 }
 
-pub fn processes(gpu: bool) -> Vec<Value> {
+pub fn processes(gpu: bool, network: bool) -> Vec<Value> {
     let mut rows = Vec::new();
     let mut clients = HashSet::new();
     // Only TCP keeps a byte count per connection, and only your own apps are visible.
-    let sockets = (gpu && which("ss").is_some()).then(sockets_now);
+    let sockets = (gpu && network && which("ss").is_some()).then(sockets_now);
     let me = unsafe { libc::getuid() };
     let page = sysconf(libc::_SC_PAGESIZE);
     let own = std::process::id().to_string();
@@ -236,7 +237,7 @@ pub fn sample(options: Options) -> Map<String, Value> {
     let battery_now: Map<String, Value> = if now.is_empty() {
         Map::new()
     } else {
-        ["percentage", "watts", "state", "onBattery", "seconds"]
+        ["percentage", "watts", "state", "onBattery", "seconds", "energy"]
             .iter()
             .map(|key| (key.to_string(), now.get(*key).cloned().unwrap_or(Value::Null)))
             .collect()
@@ -253,9 +254,17 @@ pub fn sample(options: Options) -> Map<String, Value> {
         "load": load.iter().take(3).collect::<Vec<_>>(), "tasks": [tasks, threads],
         "uptime": read("/proc/uptime").split_whitespace().next().and_then(|text| text.parse::<f64>().ok()).unwrap_or(0.0),
         "kernel": system.release, "arch": system.machine, "model": model,
-        "pressure": pressure, "processes": if options.quick { Vec::new() } else { processes(options.process_graphics) },
+        "pressure": pressure, "processes": if options.power {
+            // The power page ranks apps by CPU and GPU, without network connections.
+            processes(true, false)
+        } else if options.quick {
+            Vec::new()
+        } else {
+            processes(options.process_graphics, true)
+        },
         "mounts": if options.details { storage() } else { Vec::new() }, "temperatures": temperatures, "temperatureAlerts": alerts,
         "gpus": gpus, "power": power, "slowdown": slowdown,
+        "powerParts": if options.power { power_parts() } else { Value::Null },
         "networkApps": if options.apps { network_apps() } else { Value::Null },
         "wifi": if options.wifi { json!(wifi_links()) } else { Value::Null },
     });

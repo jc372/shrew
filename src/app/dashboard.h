@@ -49,6 +49,9 @@ public:
     QSettings settings;
     QTimer *liveTimer;
     QTimer *pulseTimer;
+    QTimer *powerTimer;
+    std::function<std::optional<bool>()> powerSource;  // whether on battery; tests replace it
+    std::optional<bool> discharging;
 
 public slots:
     void saveOption(const QString &name, const QVariant &value);
@@ -57,6 +60,7 @@ public slots:
     void pauseChanged();
     void battery();
     void setInterval();
+    void checkPower();
     void startPing();
     void stopPing();
     void sample();

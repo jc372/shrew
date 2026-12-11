@@ -26,6 +26,7 @@ fn main() {
             process_graphics: has("--process-gpu"),
             apps: has("--apps"),
             wifi: has("--wifi"),
+            power: has("--power"),
         });
         if has("--track") {
             let tracked = history::observe(&data);
