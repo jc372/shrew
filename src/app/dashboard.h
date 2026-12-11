@@ -1,6 +1,8 @@
 // Runs the collectors and feeds the QML window, as shrew.py's Dashboard did.
 #pragma once
 
+#include "budget.h"
+
 #include <QElapsedTimer>
 #include <QHash>
 #include <QJSValue>
@@ -93,7 +95,7 @@ private:
     QTimer *m_budgetTimer;
     QElapsedTimer m_clock;
     std::optional<std::pair<double, double>> m_cpuUsed;  // process CPU seconds, clock seconds
-    int m_stoppedChecks = 0;
+    FrameBudget m_budget;
 };
 
 }  // namespace shrew

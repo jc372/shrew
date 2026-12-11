@@ -59,7 +59,7 @@ ApplicationWindow {
     // A scene that moves at all keeps the display and GPU from resting: on battery that costs more than Shrew itself.
     readonly property bool moving: motion !== "off" && !(motion === "battery" && batteryPowered)
                                    && visible && !resting && !paused && strain < 4
-    readonly property int frameMs: (batteryLive.onBattery ? 125 : 50) * (1 + strain)
+    readonly property int frameMs: Math.round((batteryLive.onBattery ? 125 : 50) * [1, 4 / 3, 2, 3][Math.min(strain, 3)])   // 20, 15, 10, 7 fps
     property real cpuNow: -1               // the last 3 seconds, or -1 before the first reading
     property real sustainedCpu: 0          // the last 6 seconds
     property real energy: 0

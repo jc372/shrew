@@ -6,6 +6,7 @@
 #include <QFontDatabase>
 #include <QGuiApplication>
 #include <QIcon>
+#include <QLoggingCategory>
 #include <QProcess>
 #include <QQmlApplicationEngine>
 #include <QQuickWindow>
@@ -22,6 +23,9 @@
 #endif
 
 namespace shrew {
+
+// QT_LOGGING_RULES="shrew.budget.info=true" shows each reading and the speed it chose.
+Q_LOGGING_CATEGORY(lcBudget, "shrew.budget", QtWarningMsg)
 
 namespace {
 
@@ -96,7 +100,7 @@ QQuickWindow *createWindow(QGuiApplication &app, QQmlApplicationEngine &engine)
 }
 
 Dashboard::Dashboard(QQmlApplicationEngine *engine, QQuickWindow *window, QObject *parent)
-    : QObject(parent), settings(QStringLiteral("jc372"), QStringLiteral("Shrew Standalone")), m_engine(engine), m_window(window)
+    : QObject(parent), settings(QStringLiteral("jc372"), QStringLiteral("Shrew Standalone")), m_engine(engine), m_window(window), m_budget(CpuBudget)
 {
     QJSEngine::setObjectOwnership(window, QJSEngine::CppOwnership);  // the engine's garbage collector must not take it
     m_js = engine->newQObject(window);
@@ -297,20 +301,15 @@ void Dashboard::feel(double load)
 
 void Dashboard::keepBudget()
 {
-    // Slow the animation down when the window uses too much CPU, and speed it up again when there's room.
+    // Slow the scenes down when the window uses too much CPU, settling on the fastest speed that fits.
     const double used = processCpuSeconds();
     const double now = m_clock.nsecsElapsed() / 1e9;
-    const int strain = property("strain").toInt();
-    if (strain == 4) {  // stopped: try again after a minute
-        if (++m_stoppedChecks >= 12)
-            m_window->setProperty("strain", 3);
-    } else if (m_cpuUsed && property("moving").toBool()) {
-        m_stoppedChecks = 0;
-        const double share = (used - m_cpuUsed->first) / (now - m_cpuUsed->second);
-        if (share > CpuBudget)
-            m_window->setProperty("strain", std::min(4, strain + 1));
-        else if (share < CpuBudget / 2 && strain)
-            m_window->setProperty("strain", strain - 1);
+    if (m_cpuUsed && (property("moving").toBool() || m_budget.level() == 4)) {
+        const double share = (used - m_cpuUsed->first) / std::max(0.001, now - m_cpuUsed->second);
+        const int level = m_budget.update(share, now);
+        qCInfo(lcBudget, "window %.1f%% of a core, speed level %d", share * 100, level);
+        if (level != property("strain").toInt())
+            m_window->setProperty("strain", level);
     }
     m_cpuUsed = std::pair{used, now};
 }
@@ -591,6 +590,8 @@ void Dashboard::checkPower()
 void Dashboard::pageChanged()
 {
     sample();
+    m_budget.reset();  // pages cost differently to redraw
+    m_window->setProperty("strain", 0);
     const int page = property("page").toInt();
     if (page == property("aioPage").toInt() && !property("paused").toBool())
         fans();
