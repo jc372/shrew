@@ -50,49 +50,44 @@ apps using your connection.
 
 ## Downloads
 
-Get Shrew from the [v0.1.2 release](https://github.com/jc372/shrew/releases/tag/v0.1.2).
-It needs Python 3.13 and PySide6 6.8 or newer, the versions in Debian 13. Each
-package includes the Plasma 6 tray widget. The next release is a native program (C++ and Rust) that needs only Qt
-6.8 or newer: see [Install from source](#install-from-source).
+Get Shrew from the [latest release](https://github.com/jc372/shrew/releases/latest). Shrew is a native program
+(C++ and Rust) built on Qt 6.8 or newer, the version in Debian 13; the packages bring in what it needs. Each package
+includes the Plasma 6 tray widget.
 
-The same package files can be used on ARM64 and x86-64 where the required
-Python and Qt packages are available. Download
-[SHA256SUMS](https://github.com/jc372/shrew/releases/download/v0.1.2/SHA256SUMS)
-alongside your package and verify it:
+Pick the file for your distribution and processor: `x86_64` (or `amd64`) for most PCs, `aarch64` (or `arm64`) for
+ARM computers such as Snapdragon laptops. Download `SHA256SUMS` from the same release alongside your package and
+verify it:
 
 ```sh
 sha256sum --ignore-missing -c SHA256SUMS
 ```
 
-| Distribution | Download | Install command |
+| Distribution | File | Install command |
 | --- | --- | --- |
-| Arch Linux and derivatives | [Arch package](https://github.com/jc372/shrew/releases/download/v0.1.2/shrew-0.1.2-1-any.pkg.tar.zst) | `sudo pacman -U ./shrew-0.1.2-1-any.pkg.tar.zst` |
-| Fedora 45 | [RPM](https://github.com/jc372/shrew/releases/download/v0.1.2/shrew-0.1.2-1.noarch.rpm) | `sudo dnf install ./shrew-0.1.2-1.noarch.rpm` |
-| Debian 13, Ubuntu 26.04, or newer | [DEB](https://github.com/jc372/shrew/releases/download/v0.1.2/shrew_0.1.2-1_all.deb) | `sudo apt install ./shrew_0.1.2-1_all.deb` |
-| Linux with Python and Qt installed | [Portable archive](https://github.com/jc372/shrew/releases/download/v0.1.2/shrew-0.1.2.tar.gz) | See [portable archive instructions](#portable-archive). |
+| Arch Linux and derivatives | `shrew-VERSION-1-ARCH.pkg.tar.zst` | `sudo pacman -U ./shrew-*.pkg.tar.*` |
+| Fedora 45 | `shrew-VERSION-1.ARCH.rpm` | `sudo dnf install ./shrew-*.rpm` |
+| Debian 13, Ubuntu 26.04, or newer | `shrew_VERSION-1_ARCH.deb` | `sudo apt install ./shrew_*.deb` |
+| Other Linux with Qt 6.8 or newer | `shrew-VERSION-ARCH.tar.gz` | See [portable archive instructions](#portable-archive). |
 
 After installation, open Shrew from your app menu or run `shrew`.
 See the [install and launch test results](docs/STATE.md#install-and-launch-tests)
-for the machines and package formats tested.
+for the machines and package formats tested. Version 0.1.2 and older were Python programs that needed PySide6.
 
 ### Portable archive
 
-You need Python 3.13 or newer, PySide6 6.8 or newer with QtDBus, Qt Quick
-Controls and SVG support, and GNU coreutils. Use the
-Qt Wayland plugin on Wayland. On
-Fedora, the Qt packages are `python3-pyside6` and `qt6-qtwayland`. Shrew
-uses `busctl` to read extra battery and drive-health data when UPower and
-UDisks are available. Hardware readings vary with the hardware, drivers, and
-the files readable by your user.
+You need Qt 6.8 or newer with Qt Quick Controls, Qt Quick Shapes and SVG support, and GNU coreutils. Use the Qt
+Wayland plugin on Wayland. On Fedora, the Qt packages are `qt6-qtdeclarative`, `qt6-qtsvg` and `qt6-qtwayland`.
+Shrew uses `busctl` to read extra battery and drive-health data when UPower and UDisks are available. Hardware
+readings vary with the hardware, drivers, and the files readable by your user.
 
-Extract `shrew-0.1.2.tar.gz` and run it as your regular user.
+Extract the archive for your processor and run it as your regular user:
 
 ```sh
-tar -xzf shrew-0.1.2.tar.gz
-./shrew-0.1.2/bin/shrew
+tar -xzf shrew-*-x86_64.tar.gz
+./shrew-*-x86_64/bin/shrew
 ```
 
-Keep the extracted `bin/` and `share/` directories together.
+Keep the extracted folders together.
 
 ### Install from source
 

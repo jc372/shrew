@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.20)
-project(Shrew VERSION 0.1.2 LANGUAGES CXX)
+project(Shrew VERSION 0.2.0 LANGUAGES CXX)
 
 set(CMAKE_INSTALL_LIBDIR "lib" CACHE PATH "Object code libraries")
 include(GNUInstallDirs)
@@ -157,6 +157,7 @@ endif()
 
 set(CPACK_GENERATOR TGZ)
 set(CPACK_PACKAGE_NAME shrew)
+set(CPACK_SHREW_ARCH "${CMAKE_SYSTEM_PROCESSOR}")   # for the portable archive's name
 set(CPACK_PACKAGE_VENDOR jc372)
 set(CPACK_PACKAGE_CONTACT "jc372 <jc372@users.noreply.github.com>")
 set(CPACK_PACKAGE_DESCRIPTION_SUMMARY "Shrew Linux system monitor")
