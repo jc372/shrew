@@ -6,7 +6,6 @@ The code is MIT licensed (see `LICENSE`). The license covers the code, not the n
 - You're welcome to fork, change and share the code. A fork that you distribute must use a different name and icon,
   so nobody mistakes it for the official app.
 - Saying that your project is "based on Shrew" or "works with Shrew" is fine.
-- Artwork and themes released after 2026-12-09 that aren't in this repository are not
-  covered by the MIT license.
+- Artwork and themes that aren't in this repository are not covered by the MIT license.
 
 Questions: open an issue.

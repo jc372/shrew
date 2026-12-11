@@ -76,6 +76,10 @@ App-menu launch and ARM64 native package installation remain unverified for
   a Games page". It was never tried with a real game.
 - Tried 2026-12-08, not kept: `setPersistentGraphics(False)` plus `setPersistentSceneGraph(False)` to free graphics
   memory while minimized. No saving the first time, about 9 MB the second, and more memory while open.
+- Licensing (2026-12-11): `THIRD-PARTY-NOTICES.md` holds the licenses of the Rust crates built into the collectors
+  (MIT, Zlib, Unicode-3.0), with Qt and the fonts. `packaging/third-party-notices.py` writes it from Cargo metadata;
+  the `third-party-notices` test fails when it's out of date. Packages install it with `LICENSE`, and About's
+  "Licenses" button opens it. Package metadata declares MIT AND OFL-1.1 AND Zlib.
 - Each theme keeps its own outfit and background (2026-12-11): the `themeLooks` option, {theme: {outfit, wallpaper,
   wallpaperPicture}}. Customize's "Dress the shrew" shows the shrew in the current theme's scene wearing the choice,
   and each theme's card shows it as dressed. The old global `outfit`, `wallpaper` and `wallpaperPicture` become the
