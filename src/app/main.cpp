@@ -6,6 +6,8 @@
 #include <QCommandLineParser>
 #include <QLoggingCategory>
 #include <QProcess>
+#include <QOpenGLContext>
+#include <QOpenGLFunctions>
 #include <QSettings>
 #include <QGuiApplication>
 #include <QQmlApplicationEngine>
@@ -22,6 +24,7 @@
 #endif
 #ifdef SHREW_WITH_DBUS
 #include "session.h"
+#include <QDBusConnectionInterface>
 #endif
 
 namespace {
@@ -98,6 +101,17 @@ int main(int argc, char *argv[])
             std::printf("Shrew %s\n", SHREW_VERSION);
             return 0;
         }
+        if (std::strcmp(argv[index], "--running") == 0) {
+            // For the tray: exit status 0 if a Shrew window is running in this session.
+#ifdef SHREW_WITH_DBUS
+            int count = 1;
+            QCoreApplication core(count, argv);
+            QDBusConnection bus = QDBusConnection::sessionBus();
+            return bus.isConnected() && bus.interface()->isServiceRegistered(QString::fromLatin1(shrew::AppId)) ? 0 : 1;
+#else
+            return 1;
+#endif
+        }
         if (std::strcmp(argv[index], "--quit") == 0) {
             // The tray's "Exit Shrew". Nothing running is nothing to do.
 #ifdef SHREW_WITH_DBUS
@@ -123,6 +137,7 @@ int main(int argc, char *argv[])
     parser.addHelpOption();
     parser.addOption({QStringLiteral("version"), QStringLiteral("Show the version.")});
     parser.addOption({QStringLiteral("quit"), QStringLiteral("Close the running Shrew.")});
+    parser.addOption({QStringLiteral("running"), QStringLiteral("Exit with status 0 if Shrew is running.")});
     const QCommandLineOption pageOption(QStringLiteral("page"),
         QStringLiteral("Open on this page: overview, processes, cpu, gpu, power, storage, diskmap, network, sensors, system, "
                        "aio, customize, or about."), QStringLiteral("page"));
@@ -139,7 +154,12 @@ int main(int argc, char *argv[])
 #endif
 
     QSettings settings(QStringLiteral("jc372"), QStringLiteral("Shrew Standalone"));
-    qCInfo(lcGraphics, "%s", qPrintable(shrew::chooseGraphics(settings.value(QStringLiteral("vulkanFailed")).toString())));
+    QString choice = settings.value(QStringLiteral("drawWith")).toString();  // saved as JSON: "\"vulkan\""
+    if (choice.size() >= 2 && choice.startsWith(u'"') && choice.endsWith(u'"'))
+        choice = choice.mid(1, choice.size() - 2);
+    const shrew::GraphicsStart graphics = shrew::chooseGraphics(choice, settings.value(QStringLiteral("vulkanFailed")).toString());
+    qCInfo(lcGraphics, "chose %s for the setting %s%s", graphics.vulkan ? "Vulkan" : "OpenGL", qPrintable(graphics.choice),
+           graphics.reason.isEmpty() ? "" : qPrintable(QStringLiteral(" (") + graphics.reason + u')'));
 
     QQmlApplicationEngine engine;
     QQuickWindow *window = shrew::createWindow(app, engine);
@@ -147,6 +167,54 @@ int main(int argc, char *argv[])
         std::fprintf(stderr, "Unable to load the Shrew dashboard\n");
         return 1;
     }
+    window->setProperty("graphicsStarted", graphics.choice);
+    window->setProperty("graphicsReason", graphics.reason);
+    window->setProperty("vulkanAvailable", graphics.vulkanAvailable);
+    // What Qt actually draws with, and on which GPU, once the window has started drawing. This runs on the render thread,
+    // where the OpenGL context is current.
+    QObject::connect(window, &QQuickWindow::sceneGraphInitialized, window, [window, device = graphics.device] {
+        const QSGRendererInterface *renderer = window->rendererInterface();
+        QString name;
+        QString gpu;
+        switch (renderer ? renderer->graphicsApi() : QSGRendererInterface::Unknown) {
+        case QSGRendererInterface::Vulkan:
+            name = QStringLiteral("Vulkan");
+            gpu = device;
+            break;
+        case QSGRendererInterface::OpenGL:
+            name = QStringLiteral("OpenGL");
+            if (QOpenGLContext *context = QOpenGLContext::currentContext())
+                gpu = QString::fromLatin1(reinterpret_cast<const char *>(context->functions()->glGetString(GL_RENDERER)));
+            break;
+        case QSGRendererInterface::Software: name = QStringLiteral("Software"); break;
+        default: name = QStringLiteral("Other"); break;
+        }
+        gpu = gpu.trimmed();
+        const QString text = gpu.isEmpty() ? name : name + QStringLiteral(" · ") + gpu;
+        qCInfo(lcGraphics, "drawing with %s", qPrintable(text));
+        QMetaObject::invokeMethod(window, [window, text] { window->setProperty("graphicsInUse", text); }, Qt::QueuedConnection);
+    }, Qt::DirectConnection);
+
+    // Starts a new Shrew in this one's place, on `startPage`, with SHREW_GRAPHICS set to `forced` (or removed if empty).
+    const auto relaunch = [&](const QString &startPage, const QString &forced) {
+#ifdef SHREW_WITH_DBUS
+        if (registered)
+            bus.unregisterService(QString::fromLatin1(shrew::AppId));
+#endif
+        QStringList arguments;
+        if (!startPage.isEmpty())
+            arguments << QStringLiteral("--page") << startPage;
+        QProcess again;
+        again.setProgram(QCoreApplication::applicationFilePath());
+        again.setArguments(arguments);
+        QProcessEnvironment environment = QProcessEnvironment::systemEnvironment();
+        if (forced.isEmpty())
+            environment.remove(QStringLiteral("SHREW_GRAPHICS"));
+        else
+            environment.insert(QStringLiteral("SHREW_GRAPHICS"), forced);
+        again.setProcessEnvironment(environment);
+        again.startDetached();
+    };
     // If the graphics can't start (a Vulkan driver that fails late), remember it for this version and start again with
     // OpenGL, instead of Qt's default of aborting.
     QObject::connect(window, &QQuickWindow::sceneGraphError, &app, [&](QQuickWindow::SceneGraphError, const QString &message) {
@@ -157,22 +225,21 @@ int main(int argc, char *argv[])
         }
         settings.setValue(QStringLiteral("vulkanFailed"), QStringLiteral(SHREW_VERSION));
         settings.sync();
-#ifdef SHREW_WITH_DBUS
-        if (registered)
-            bus.unregisterService(QString::fromLatin1(shrew::AppId));
-#endif
-        QStringList arguments = QCoreApplication::arguments().mid(1);
-        if (!page.isEmpty() && !arguments.contains(QStringLiteral("--page")))
-            arguments << QStringLiteral("--page") << page;
-        QProcess again;
-        again.setProgram(QCoreApplication::applicationFilePath());
-        again.setArguments(arguments);
-        QProcessEnvironment environment = QProcessEnvironment::systemEnvironment();
-        environment.insert(QStringLiteral("SHREW_GRAPHICS"), QStringLiteral("opengl"));  // never Vulkan again, even if forced
-        again.setProcessEnvironment(environment);
-        again.startDetached();
+        relaunch(page, QStringLiteral("opengl"));  // never Vulkan again, even if forced
         QCoreApplication::exit(0);
     }, Qt::QueuedConnection);
+    // About's "Restart Shrew" after changing the graphics. Picking Vulkan again forgets an earlier failure, so it is tried.
+    QObject::connect(window, SIGNAL(restartRequested()), &app, SLOT(quit()));
+    bool restarting = false;
+    QObject::connect(&app, &QCoreApplication::aboutToQuit, &app, [&] {
+        if (!window->property("restarting").toBool() || restarting)
+            return;
+        restarting = true;
+        if (window->property("drawWith").toString() == QLatin1String("vulkan"))
+            settings.remove(QStringLiteral("vulkanFailed"));
+        settings.sync();
+        relaunch(QStringLiteral("about"), QString());
+    });
     shrew::Dashboard dashboard(&engine, window);
 #ifdef SHREW_WITH_DBUS
     shrew::SessionService service(&dashboard);

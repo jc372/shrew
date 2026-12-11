@@ -93,6 +93,15 @@ App-menu launch and ARM64 native package installation remain unverified for
   `QT_LOGGING_RULES="shrew.graphics.info=true"` logs the choice. On the A16 (turnip): Overview 6.2% of a core and
   149 MB against 7.3% and 181 MB with OpenGL. Checked here: Vulkan by default, OpenGL without a Vulkan driver, and
   the restart after a forced Vulkan failure. Not yet tried on Intel or NVIDIA.
+- About and tray (2026-12-11): About shows the graphics in use (e.g. "Vulkan · Adreno (TM) X2-90") and a switch,
+  Automatic | Vulkan | OpenGL (setting `drawWith`, used from the next start; "Restart Shrew" relaunches on About).
+  Picking Vulkan asks the Vulkan loader again first and refuses with a note if no working driver is found; picking it
+  after a failure forgets the failure so it is tried again. The tray's Exit now hides the tray icon too, until the
+  Shrew window runs again (`shrew --running`, polled only while hidden) or the next login. Checked in a real window:
+  each setting, and after a saved failure. Known flake: `dashboard-smoke` fails intermittently on the A16 waiting for
+  a sample (line 113 or 69); it fails as often on cfea43a, so it predates this work. CI passes it. `tray-exit` used
+  to leave an xdg-desktop-portal behind on every run, spinning at 100% of a core once its bus was gone; it now stops
+  everything on its private bus.
 - Licensing (2026-12-11): `THIRD-PARTY-NOTICES.md` holds the licenses of the Rust crates built into the collectors
   (MIT, Zlib, Unicode-3.0), with Qt and the fonts. `packaging/third-party-notices.py` writes it from Cargo metadata;
   the `third-party-notices` test fails when it's out of date. Packages install it with `LICENSE`, and About's

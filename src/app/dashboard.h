@@ -58,6 +58,7 @@ public:
 
 public slots:
     void saveOption(const QString &name, const QVariant &value);
+    void checkVulkan();
     void scan(const QString &path);
     void pageChanged();
     void pauseChanged();
