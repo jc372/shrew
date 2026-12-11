@@ -96,6 +96,9 @@ Keep the extracted `bin/` and `share/` directories together.
 
 ### Install from source
 
+On Arch Linux, `./install.sh` builds a package from the checkout and installs it with pacman, replacing the
+installed Shrew. Your settings and history are kept.
+
 You need a C++20 compiler, CMake, Rust 1.85 or newer with Cargo, and Qt 6.8 or newer (Qt Quick, and Qt D-Bus on
 Linux). On Debian 13 that is `g++ cmake cargo qt6-base-dev qt6-declarative-dev` plus the `qml6-module-*` packages
 listed in `.github/workflows/test.yml`; on Arch, `gcc cmake rust qt6-base qt6-declarative qt6-svg`.

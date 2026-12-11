@@ -4025,7 +4025,7 @@ ApplicationWindow {
                             }
                             Label {
                                 Layout.fillWidth: true
-                                text: qsTr("A system monitor for Linux: what your computer is doing, what it's made of, and what keeps it busy.")
+                                text: qsTr("A small, quick system monitor that keeps an eye on your computer.")
                                 color: monitor.ink
                                 wrapMode: Text.Wrap
                                 textFormat: Text.PlainText
@@ -4033,8 +4033,9 @@ ApplicationWindow {
                             InfoGrid {
                                 Layout.fillWidth: true
                                 rows: [
-                                    {label: qsTr("License"), value: qsTr("Free and open source under the MIT license. The Shrew name, mascot and icon identify the official app.")},
+                                    {label: qsTr("License"), value: qsTr("Open source, under the MIT license")},
                                     {label: qsTr("Fonts"), value: qsTr("Audiowide, Bangers, Fredoka, Press Start 2P and VT323, under the SIL Open Font License")},
+                                    {label: qsTr("Copyright"), value: "© 2026 jc372"},
                                     {label: qsTr("Running on"), value: [monitor.osSummary, monitor.system.kernel ? "Linux " + monitor.system.kernel : ""].filter(Boolean).join(" · ")},
                                 ].filter(row => row.value)
                             }
