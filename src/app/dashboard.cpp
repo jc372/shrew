@@ -56,6 +56,30 @@ QString gnomeSetting(const QString &key)
     return text;
 }
 
+// The CPU counters from /proc/stat in the collector's form, {"cpu": [total, idle], "cpu0": ...}, or undefined without
+// /proc. Taken as the window opens, they let the first reading show CPU use at once.
+QJSValue cpuCounters(QJSEngine *engine)
+{
+    QFile stat(QStringLiteral("/proc/stat"));
+    if (!stat.open(QIODevice::ReadOnly | QIODevice::Text))
+        return QJSValue::UndefinedValue;
+    QJSValue counters = engine->newObject();
+    for (const QByteArray &line : stat.readAll().split('\n')) {
+        const QList<QByteArray> cells = line.simplified().split(' ');
+        if (cells.size() < 2 || !cells.first().startsWith("cpu"))
+            continue;
+        double total = 0;
+        for (qsizetype index = 1; index < std::min<qsizetype>(cells.size(), 9); ++index)
+            total += cells[index].toDouble();
+        const double idle = (cells.size() > 4 ? cells[4].toDouble() : 0) + (cells.size() > 5 ? cells[5].toDouble() : 0);
+        QJSValue pair = engine->newArray(2);
+        pair.setProperty(0, total);
+        pair.setProperty(1, idle);
+        counters.setProperty(QString::fromLatin1(cells.first()), pair);
+    }
+    return counters;
+}
+
 }  // namespace
 
 QQuickWindow *createWindow(QGuiApplication &app, QQmlApplicationEngine &engine)
@@ -191,6 +215,9 @@ Dashboard::Dashboard(QQmlApplicationEngine *engine, QQuickWindow *window, QObjec
     m_budgetTimer->setInterval(5000);
     connect(m_budgetTimer, &QTimer::timeout, this, &Dashboard::keepBudget);
     m_budgetTimer->start();
+    m_js.setProperty(QStringLiteral("cpuBaseline"), cpuCounters(m_engine));
+    pulse();  // the shrew's mood, likewise: a starting point now, and a first figure soon
+    QTimer::singleShot(300, this, &Dashboard::pulse);
     refreshDashboard();
 }
 
@@ -620,6 +647,7 @@ void Dashboard::pageChanged()
 void Dashboard::pauseChanged()
 {
     call(QStringLiteral("resetBaseline"));
+    m_js.setProperty(QStringLiteral("cpuBaseline"), cpuCounters(m_engine));
     if (property("paused").toBool())
         stopPing();
     sample();
