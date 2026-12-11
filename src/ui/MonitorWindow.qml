@@ -53,13 +53,13 @@ ApplicationWindow {
 
     // One clock moves the scene and the shrew, faster with CPU load. The refresh setting doesn't
     // affect it: dashboard.cpp sets `cpuNow` and `sustainedCpu` once a second. It stops when nobody can see
-    // it, ticks slowly on battery, and backs off (`strain`, set by dashboard.cpp) if Shrew gets expensive.
+    // it (15 fps), ticks slowly on battery, and backs off (`strain`, set by dashboard.cpp) if Shrew gets expensive.
     property bool resting: false
     property int strain: 0
     // A scene that moves at all keeps the display and GPU from resting: on battery that costs more than Shrew itself.
     readonly property bool moving: motion !== "off" && !(motion === "battery" && batteryPowered)
                                    && visible && !resting && !paused && strain < 4
-    readonly property int frameMs: Math.round((batteryLive.onBattery ? 125 : 50) * [1, 4 / 3, 2, 3][Math.min(strain, 3)])   // 20, 15, 10, 7 fps
+    readonly property int frameMs: Math.round((batteryLive.onBattery ? 125 : 66) * [1, 4 / 3, 2, 3][Math.min(strain, 3)])   // 15, 11, 7.5, 5 fps
     property real cpuNow: -1               // the last 3 seconds, or -1 before the first reading
     property real sustainedCpu: 0          // the last 6 seconds
     property real energy: 0
@@ -1632,11 +1632,19 @@ ApplicationWindow {
 
     // ── Background and menu ──────────────────────────────────────────────────────────
     Backdrop {
+        id: windowBackdrop
+        objectName: "windowBackdrop"
         anchors.fill: parent
         visible: monitor.scene !== "plain" && !monitor.showsPicture && !monitor.resting
         scene: visible ? monitor.scene : "plain"
-        clock: monitor.sceneClock
         distant: true
+        // On Overview the big panel at the top shows the moving scene, so the window's background holds still where it
+        // was rather than moving twice.
+        Binding on clock {
+            when: monitor.page !== monitor.overviewPage
+            value: monitor.sceneClock
+            restoreMode: Binding.RestoreNone
+        }
     }
     Image {
         id: picture

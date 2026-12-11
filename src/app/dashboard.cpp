@@ -39,7 +39,6 @@ const QStringList Options = {
 };
 constexpr int RestAfterMs = 4000;
 constexpr int PowerCheckMs = 2000;  // how soon a plugged-in charger brings back the normal sampling interval
-constexpr double CpuBudget = 0.06;  // of one core, for the window. Collectors follow the refresh setting, so they don't count.
 
 QString gnomeSetting(const QString &key)
 {
@@ -100,7 +99,7 @@ QQuickWindow *createWindow(QGuiApplication &app, QQmlApplicationEngine &engine)
 }
 
 Dashboard::Dashboard(QQmlApplicationEngine *engine, QQuickWindow *window, QObject *parent)
-    : QObject(parent), settings(QStringLiteral("jc372"), QStringLiteral("Shrew Standalone")), m_engine(engine), m_window(window), m_budget(CpuBudget)
+    : QObject(parent), settings(QStringLiteral("jc372"), QStringLiteral("Shrew Standalone")), m_engine(engine), m_window(window)
 {
     QJSEngine::setObjectOwnership(window, QJSEngine::CppOwnership);  // the engine's garbage collector must not take it
     m_js = engine->newQObject(window);
@@ -306,8 +305,9 @@ void Dashboard::keepBudget()
     const double now = m_clock.nsecsElapsed() / 1e9;
     if (m_cpuUsed && (property("moving").toBool() || m_budget.level() == 4)) {
         const double share = (used - m_cpuUsed->first) / std::max(0.001, now - m_cpuUsed->second);
-        const int level = m_budget.update(share, now);
-        qCInfo(lcBudget, "window %.1f%% of a core, speed level %d", share * 100, level);
+        const double allowance = FrameBudget::allowance(property("cpuNow").toDouble());
+        const int level = m_budget.update(share, now, allowance);
+        qCInfo(lcBudget, "window %.1f%% of a core, allowed %.0f%%, speed level %d", share * 100, allowance * 100, level);
         if (level != property("strain").toInt())
             m_window->setProperty("strain", level);
     }

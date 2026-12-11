@@ -81,7 +81,10 @@ App-menu launch and ARM64 native package installation remain unverified for
   core moving against 2.2% still with OpenGL, 7.3% against 1.9% with Vulkan; the System page 5.4% against 0.5%.
   Freezing the window background on Overview saved nothing: the cost is redrawing the whole window (about 200 draw
   batches a frame), not the scene's own items. `FrameBudget` now settles on one speed instead of flapping; offscreen it
-  held 7 fps for 3 minutes. Not yet watched in a real window.
+  held 7 fps for 3 minutes. Then (jc): 15 fps, and on Overview only the big panel's scene moves. In a real window on
+  Overview: about 4.3% of a core, full speed throughout. The allowance grows with the computer's CPU use, from 6% of one
+  core idle to 50% at full load. With 13 busy processes (73% of the CPU) the window used about 2.5% against an allowance
+  of 38% and never slowed; before, a start-up reading had slowed it to 11 fps for ten minutes. 50% load: full speed.
 - Licensing (2026-12-11): `THIRD-PARTY-NOTICES.md` holds the licenses of the Rust crates built into the collectors
   (MIT, Zlib, Unicode-3.0), with Qt and the fonts. `packaging/third-party-notices.py` writes it from Cargo metadata;
   the `third-party-notices` test fails when it's out of date. Packages install it with `LICENSE`, and About's

@@ -286,6 +286,22 @@ private slots:
         QVERIFY(window->property("noticesUrl").toUrl().isLocalFile());  // About's "Licenses" has a file to open
         dashboard.showPage(QStringLiteral("customize"));
         QCOMPARE(window->property("page"), window->property("customizePage"));
+        // On Overview only the big panel's scene moves; the window's background holds still, and moves elsewhere.
+        window->setProperty("paused", false);
+        window->setProperty("motion", QStringLiteral("on"));
+        window->setProperty("strain", 0);
+        QCOMPARE(window->property("frameMs").toInt(), window->property("batteryPowered").toBool() ? 125 : 66);
+        QQuickItem *background = findItem(window->contentItem(), QStringLiteral("windowBackdrop"));
+        QVERIFY(background);
+        dashboard.showPage(QStringLiteral("overview"));
+        QVERIFY(QTest::qWaitFor([&] { return window->property("moving").toBool(); }, 3000));
+        const double held = background->property("clock").toDouble();
+        QVERIFY(QTest::qWaitFor([&] { return window->property("sceneClock").toDouble() > held + 0.05; }, 5000));
+        QCOMPARE(background->property("clock").toDouble(), held);
+        dashboard.showPage(QStringLiteral("system"));
+        QVERIFY(QTest::qWaitFor([&] { return background->property("clock").toDouble() > held; }, 5000));
+        window->setProperty("motion", QStringLiteral("off"));
+        window->setProperty("paused", true);
         dashboard.showPage(QStringLiteral("aio"));  // the page the restored window below expects to reopen on
         QCOMPARE(window->property("page"), window->property("aioPage"));
 
