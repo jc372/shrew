@@ -106,12 +106,15 @@ QQuickWindow *createWindow(QGuiApplication &app, QQmlApplicationEngine &engine)
     for (const QString &file : fonts.entryList({QStringLiteral("*.ttf")}, QDir::Files, QDir::Name))
         QFontDatabase::addApplicationFont(fonts.filePath(file));
 
+    // Before loading, which takes a moment: by the first reading the counters have moved, even on a fast machine.
+    const QJSValue counters = cpuCounters(&engine);
     engine.load(QUrl::fromLocalFile(dataDir() + QStringLiteral("/ui/MonitorWindow.qml")));
     if (engine.rootObjects().isEmpty())
         return nullptr;
     auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().constFirst());
     if (!window)
         return nullptr;
+    window->setProperty("cpuBaseline", QVariant::fromValue(counters));
     const QRect screen = app.primaryScreen()->availableGeometry();
     window->resize(std::min(window->width(), screen.width()), std::min(window->height(), screen.height()));
     // About's "Licenses": installed next to ui/, or at the top of the source tree.
@@ -215,7 +218,6 @@ Dashboard::Dashboard(QQmlApplicationEngine *engine, QQuickWindow *window, QObjec
     m_budgetTimer->setInterval(5000);
     connect(m_budgetTimer, &QTimer::timeout, this, &Dashboard::keepBudget);
     m_budgetTimer->start();
-    m_js.setProperty(QStringLiteral("cpuBaseline"), cpuCounters(m_engine));
     pulse();  // the shrew's mood, likewise: a starting point now, and a first figure soon
     QTimer::singleShot(300, this, &Dashboard::pulse);
     refreshDashboard();
