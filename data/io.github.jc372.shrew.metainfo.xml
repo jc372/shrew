@@ -25,6 +25,11 @@
     </screenshot>
   </screenshots>
   <releases>
+    <release version="0.2.0" date="2026-12-11">
+      <description>
+        <p>Shrew is now a native program in C++ and Rust and no longer needs Python: it starts faster and uses less memory. Adds a Power page showing what keeps the hardware awake and the busiest apps, a longer sampling interval on battery, scenes that hold still on battery, an Exit item in the tray menu, Vulkan drawing where the GPU supports it, and third-party license notices in About. CPU use shows within a second of opening, and a slow sensor driver no longer holds up readings.</p>
+      </description>
+    </release>
     <release version="0.1.2" date="2026-12-08">
       <description>
         <p>Adds themes with moving scenes and a running shrew, daily records, drive response times, a freeze log, per-app disk, network and GPU use, ping and Wi-Fi signal, a heat slowdown alert, and a Plasma 6 tray widget.</p>
