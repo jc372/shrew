@@ -142,9 +142,9 @@ ApplicationWindow {
     }
 
     // Pages, in tab order. The keys are what the "Open on" option stores.
-    readonly property var pageKeys: ["overview", "processes", "cpu", "gpu", "power", "storage", "diskmap", "network", "sensors", "system", "aio", "customize"]
+    readonly property var pageKeys: ["overview", "processes", "cpu", "gpu", "power", "storage", "diskmap", "network", "sensors", "system", "kernel", "aio", "customize"]
     readonly property var pageTitles: [qsTr("Overview"), qsTr("Processes"), qsTr("CPU & Memory"), qsTr("GPU"), qsTr("Power"),
-        qsTr("Storage"), qsTr("Disk Map"), qsTr("Network"), qsTr("Sensors"), qsTr("System"), qsTr("AIO"), qsTr("Customize")]
+        qsTr("Storage"), qsTr("Disk Map"), qsTr("Network"), qsTr("Sensors"), qsTr("System"), qsTr("Kernel"), qsTr("AIO"), qsTr("Customize")]
     readonly property int overviewPage: 0
     readonly property int processesPage: 1
     readonly property int cpuPage: 2
@@ -155,8 +155,9 @@ ApplicationWindow {
     readonly property int networkPage: 7
     readonly property int sensorsPage: 8
     readonly property int systemPage: 9
-    readonly property int aioPage: 10
-    readonly property int customizePage: 11
+    readonly property int kernelPage: 10
+    readonly property int aioPage: 11
+    readonly property int customizePage: 12
     // Pages whose sample needs --details (mounts, disk models, interface state).
     readonly property bool needsDetails: page === storagePage || page === networkPage
     readonly property var tabs: pageKeys.map((key, index) => ({key: key, title: pageTitles[index], page: index}))
@@ -503,6 +504,7 @@ ApplicationWindow {
     property bool processHeatmap: false
     property string heatmapMetric: "cpu"
     signal scanDirectory(string path)
+    signal clearKernelAlerts()    // marks today's kernel alerts as seen (collectors/src/kernel.rs)
     function showDiskResult(result) { diskMap.showResult(result) }
     function openProcesses(key, heatmap) {
         processQuery = ""
@@ -553,6 +555,57 @@ ApplicationWindow {
     }
     readonly property var graphics: snapshot.gpus || []
     property var fans: []
+
+    // Kernel trouble from `sample --kernel` (collectors/src/kernel.rs): read on the Kernel page, and every 30 s
+    // elsewhere so the tab and Overview can say when something unusual happens.
+    property var kernel: ({})
+    readonly property var kernelAlerts: kernel.alerts || []
+    readonly property string kernelTrouble: kernelAlerts.some(alert => alert.severity === "bad") ? "bad" : kernelAlerts.length ? "warn" : ""
+    readonly property color kernelColor: kernelTrouble === "bad" ? heatRed : amber
+    function severityColor(severity) { return severity === "bad" ? heatRed : severity === "warn" ? amber : muted }
+    // Kernel messages by part of the computer: trouble first, then in a fixed order.
+    readonly property var kernelAreaOrder: ["Kernel", "Storage", "PCIe", "USB", "Display & GPU", "Audio", "Wi-Fi & Bluetooth",
+        "Camera & video", "Keyboard & input", "Power", "Heat", "Memory", "System & firmware", "Other"]
+    readonly property var kernelAreas: {
+        const rank = {bad: 0, warn: 1, ok: 2}
+        const areas = {}
+        const area = name => {
+            if (!areas[name])
+                areas[name] = {name: name, groups: [], count: 0, last: 0, severity: "ok", pcie: []}
+            return areas[name]
+        }
+        const worse = (entry, severity) => { if (rank[severity] < rank[entry.severity]) entry.severity = severity }
+        for (const group of kernel.groups || []) {
+            const entry = area(group.area || "Other")
+            entry.groups.push(group)
+            entry.count += group.count
+            entry.last = Math.max(entry.last, group.clock || 0)
+            if (group.severity !== "info")
+                worse(entry, group.severity)
+        }
+        const links = kernel.pcie || []
+        if (links.length) {
+            const entry = area("PCIe")
+            entry.pcie = links
+            for (const device of links)
+                worse(entry, device.fatal + device.nonfatal > 0 ? "bad" : device.correctable > 0 ? "warn" : "ok")
+        }
+        return Object.values(areas).map(entry => {
+            const errors = entry.pcie.reduce((sum, device) => sum + device.correctable + device.nonfatal + device.fatal, 0)
+            entry.summary = [entry.count === 1 ? qsTr("1 message") : entry.count ? qsTr("%1 messages").arg(entry.count) : "",
+                entry.pcie.length ? qsTr("%1 links, %2 errors").arg(entry.pcie.length).arg(errors) : ""].filter(Boolean).join(" · ")
+            return entry
+        }).sort((a, b) => rank[a.severity] - rank[b.severity] || kernelAreaOrder.indexOf(a.name) - kernelAreaOrder.indexOf(b.name))
+    }
+    property var kernelOpen: ({})
+    function toggleKernelArea(name) {
+        const open = Object.assign({}, kernelOpen)
+        open[name] = !open[name]
+        kernelOpen = open
+    }
+    function clockTime(seconds) {
+        return seconds ? new Date(seconds * 1000).toLocaleString(Qt.locale(), Locale.ShortFormat) : ""
+    }
     readonly property var pumpSensor: fans.find(fan => fan.id === pumpSensorId) || null
     readonly property var pumpChoices: fans.map(fan => ({
         id: fan.id,
@@ -683,6 +736,37 @@ ApplicationWindow {
     }
     function wifiChannel(link) {
         return [link.channel ? qsTr("channel %1").arg(link.channel) : "", link.width ? qsTr("%1 MHz wide").arg(link.width) : ""].filter(Boolean).join(" · ")
+    }
+    // Each adapter's addresses, routers and DNS, from collectors that report them (networkInfo with --details).
+    readonly property var adapterDetails: {
+        const info = snapshot.networkInfo || {}
+        const list = value => (value || []).join("\n")
+        const counts = value => value ? qsTr("%1 received, %2 sent").arg(Number(value[0]).toLocaleString(Qt.locale(), "f", 0))
+            .arg(Number(value[1]).toLocaleString(Qt.locale(), "f", 0)) : ""
+        return Object.keys(info).filter(name => "ipv4" in info[name])
+            .sort((a, b) => (info[b].state === "up") - (info[a].state === "up") || a.localeCompare(b))
+            .map(name => {
+                const adapter = info[name]
+                const link = wifiLinks.find(found => found.name === name)
+                const speed = adapter.receiveSpeed && adapter.sendSpeed && adapter.receiveSpeed !== adapter.sendSpeed
+                    ? qsTr("↓ %1  ↑ %2 Mbit/s").arg(adapter.receiveSpeed.toFixed(0)).arg(adapter.sendSpeed.toFixed(0))
+                    : adapter.receiveSpeed > 0 ? qsTr("%1 Mbit/s").arg(adapter.receiveSpeed.toFixed(0))
+                    : link && linkSpeed(link) ? qsTr("%1 Mbit/s").arg(linkSpeed(link)) : ""
+                return {title: [name, adapter.kind || ""].filter(Boolean).join(" · "), rows: [
+                    {label: qsTr("Adapter"), value: adapter.description || ""},
+                    {label: qsTr("State"), value: adapter.state || ""},
+                    {label: qsTr("Link speed"), value: speed},
+                    {label: qsTr("IPv4"), value: list(adapter.ipv4)},
+                    {label: qsTr("IPv6"), value: list(adapter.ipv6)},
+                    {label: (adapter.routers || []).length > 1 ? qsTr("Routers") : qsTr("Router"), value: list(adapter.routers)},
+                    {label: qsTr("DNS servers"), value: list(adapter.dns)},
+                    {label: qsTr("DNS suffix"), value: adapter.dnsSuffix || ""},
+                    {label: qsTr("MAC address"), value: adapter.mac || ""},
+                    {label: qsTr("MTU"), value: adapter.mtu ? String(adapter.mtu) : ""},
+                    {label: qsTr("Errors"), value: counts(adapter.errors)},
+                    {label: qsTr("Dropped"), value: counts(adapter.dropped)},
+                ].filter(row => row.value !== "")}
+            })
     }
 
     // Parts being slowed down by heat, held for ten seconds so a brief dip is readable (core/src/readings.rs).
@@ -1661,10 +1745,20 @@ ApplicationWindow {
                     }
                     contentItem: Item {
                         PageIcon {
+                            id: tabIcon
                             x: 6
                             anchors.verticalCenter: parent.verticalCenter
                             name: entry.modelData.key
                             ink: entry.current ? monitor.surface : monitor.ink
+                        }
+                        Rectangle {   // something unusual in the kernel log
+                            visible: entry.modelData.key === "kernel" && monitor.kernelTrouble !== ""
+                            x: tabIcon.x + tabIcon.width - 5
+                            y: tabIcon.y - 3
+                            width: 9; height: 9; radius: 4.5
+                            color: monitor.kernelColor
+                            border.color: monitor.surface
+                            border.width: 1
                         }
                         Label {
                             visible: monitor.wideMenu
@@ -1740,6 +1834,34 @@ ApplicationWindow {
                     spacing: 12
 
                     Hero {}
+
+                    Panel {
+                        visible: monitor.kernelAlerts.length > 0
+                        border.color: monitor.kernelColor
+                        border.width: 2
+                        implicitHeight: kernelBanner.implicitHeight + 20
+                        RowLayout {
+                            id: kernelBanner
+                            anchors.left: parent.left
+                            anchors.right: parent.right
+                            anchors.verticalCenter: parent.verticalCenter
+                            anchors.margins: 12
+                            spacing: 10
+                            Rectangle { implicitWidth: 10; implicitHeight: 10; radius: 5; color: monitor.kernelColor }
+                            Label {
+                                Layout.fillWidth: true
+                                text: (monitor.kernelAlerts[0] || {}).text || ""
+                                    + (monitor.kernelAlerts.length > 1 ? qsTr("  (and %1 more)").arg(monitor.kernelAlerts.length - 1) : "")
+                                color: monitor.ink
+                                textFormat: Text.PlainText
+                                elide: Text.ElideRight
+                                maximumLineCount: 2
+                                wrapMode: Text.Wrap
+                            }
+                            ActionButton { text: qsTr("Kernel"); onClicked: monitor.page = monitor.kernelPage }
+                            ActionButton { text: qsTr("Clear"); onClicked: monitor.clearKernelAlerts() }
+                        }
+                    }
 
                     GridLayout {
                         Layout.fillWidth: true
@@ -3267,6 +3389,43 @@ ApplicationWindow {
                                 monitor.linkSpeed(link) ? qsTr("%1 Mbit/s").arg(monitor.linkSpeed(link)) : ""].filter(Boolean).join(" · ")
                         }
                     }
+                    Caption {
+                        // Wi-Fi is connected but no signal came back: the collector reads it through iw.
+                        visible: !monitor.wifiLinks.length && monitor.adapterDetails.some(adapter => / · Wi-Fi$/.test(adapter.title)
+                            && adapter.rows.some(row => row.value === "up"))
+                        text: qsTr("Install iw to see the Wi-Fi signal, network name and channel.")
+                        wrapMode: Text.Wrap
+                        Layout.fillWidth: true
+                    }
+                    SectionTitle { visible: monitor.adapterDetails.length > 0; text: qsTr("Adapter details") }
+                    GridLayout {
+                        visible: monitor.adapterDetails.length > 0
+                        Layout.fillWidth: true
+                        columns: monitor.room >= 820 ? 2 : 1
+                        uniformCellWidths: true
+                        columnSpacing: 10
+                        rowSpacing: 10
+                        Repeater {
+                            model: monitor.adapterDetails
+                            Panel {
+                                id: adapterPanel
+                                required property var modelData
+                                Layout.preferredWidth: 1
+                                Layout.alignment: Qt.AlignTop
+                                implicitHeight: adapterBody.implicitHeight + 24
+                                ColumnLayout {
+                                    id: adapterBody
+                                    anchors.left: parent.left
+                                    anchors.right: parent.right
+                                    anchors.top: parent.top
+                                    anchors.margins: 12
+                                    spacing: 8
+                                    Caption { text: adapterPanel.modelData.title; color: monitor.accent; font.weight: Font.DemiBold }
+                                    InfoGrid { Layout.fillWidth: true; rows: adapterPanel.modelData.rows }
+                                }
+                            }
+                        }
+                    }
                     SectionTitle { text: qsTr("Apps using the network") }
                     Panel {
                         implicitHeight: appList.implicitHeight + 24
@@ -3626,6 +3785,174 @@ ApplicationWindow {
                                     text: monitor.gigahertz(cluster.maxMHz) + (cluster.minMHz ? qsTr(" (min %1)").arg(monitor.gigahertz(cluster.minMHz)) : "")}))
                             }
                         }
+                    }
+                }
+            }
+            }
+
+            // ── Kernel ───────────────────────────────────────────────────────────────
+            LazyPage {
+                page: monitor.kernelPage
+            PageScroll {
+                ColumnLayout {
+                    width: parent.width
+                    spacing: 12
+
+                    Heading { text: qsTr("Kernel") }
+                    Caption {
+                        readonly property var previous: monitor.kernel.previous || null
+                        text: [monitor.kernel.available === false ? qsTr("journalctl isn't available: PCIe counters only")
+                                : monitor.kernel.uptime === undefined ? qsTr("Reading the kernel log…")
+                                : qsTr("This boot: %1 errors, %2 warnings").arg(monitor.kernel.errors || 0).arg(monitor.kernel.warnings || 0),
+                            !previous ? "" : previous.clean ? qsTr("previous boot shut down cleanly")
+                                : qsTr("previous boot ended without a clean shutdown, %1").arg(monitor.clockTime(previous.ended))]
+                            .filter(Boolean).join(" · ")
+                        color: previous && !previous.clean ? monitor.amber : monitor.muted
+                        wrapMode: Text.Wrap
+                        Layout.fillWidth: true
+                    }
+
+                    Panel {
+                        visible: monitor.kernelAlerts.length > 0
+                        border.color: monitor.kernelColor
+                        implicitHeight: alertBody.implicitHeight + 24
+                        ColumnLayout {
+                            id: alertBody
+                            anchors.left: parent.left
+                            anchors.right: parent.right
+                            anchors.top: parent.top
+                            anchors.margins: 12
+                            spacing: 8
+                            RowLayout {
+                                Layout.fillWidth: true
+                                Caption { Layout.fillWidth: true; text: qsTr("Unusual right now"); color: monitor.kernelColor; font.weight: Font.DemiBold }
+                                ActionButton { text: qsTr("Clear"); onClicked: monitor.clearKernelAlerts() }
+                            }
+                            Repeater {
+                                model: monitor.kernelAlerts
+                                RowLayout {
+                                    required property var modelData
+                                    Layout.fillWidth: true
+                                    spacing: 10
+                                    Rectangle {
+                                        Layout.alignment: Qt.AlignTop
+                                        Layout.topMargin: 5
+                                        implicitWidth: 8; implicitHeight: 8; radius: 4
+                                        color: monitor.severityColor(modelData.severity)
+                                    }
+                                    Label {
+                                        Layout.fillWidth: true
+                                        text: modelData.text
+                                        color: monitor.ink
+                                        textFormat: Text.PlainText
+                                        wrapMode: Text.Wrap
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // One row per part of the computer; its messages open on a click.
+                    Repeater {
+                        model: monitor.kernelAreas
+                        Panel {
+                            id: areaPanel
+                            required property var modelData
+                            readonly property bool open: Boolean(monitor.kernelOpen[modelData.name])
+                            implicitHeight: areaBody.implicitHeight + 16
+                            ColumnLayout {
+                                id: areaBody
+                                anchors.left: parent.left
+                                anchors.right: parent.right
+                                anchors.top: parent.top
+                                anchors.margins: 8
+                                spacing: 6
+                                AbstractButton {
+                                    Layout.fillWidth: true
+                                    implicitHeight: 32
+                                    hoverEnabled: true
+                                    Accessible.role: Accessible.Button
+                                    Accessible.name: areaPanel.modelData.name + ", " + areaPanel.modelData.summary
+                                    onClicked: monitor.toggleKernelArea(areaPanel.modelData.name)
+                                    background: Rectangle {
+                                        radius: Math.min(8, monitor.look.radius)
+                                        color: parent.hovered ? monitor.alternateSurface : "transparent"
+                                    }
+                                    contentItem: RowLayout {
+                                        spacing: 10
+                                        Label {
+                                            text: "›"
+                                            rotation: areaPanel.open ? 90 : 0
+                                            color: monitor.ink
+                                            font.pixelSize: 22
+                                            horizontalAlignment: Text.AlignHCenter
+                                            Layout.leftMargin: 4
+                                            Layout.preferredWidth: 16
+                                        }
+                                        Rectangle {
+                                            implicitWidth: 10; implicitHeight: 10; radius: 5
+                                            color: areaPanel.modelData.severity === "ok" ? monitor.heatGreen : monitor.severityColor(areaPanel.modelData.severity)
+                                        }
+                                        Label {
+                                            text: areaPanel.modelData.name
+                                            color: monitor.ink
+                                            font.pixelSize: 14
+                                            font.weight: Font.DemiBold
+                                            textFormat: Text.PlainText
+                                        }
+                                        Caption {
+                                            Layout.fillWidth: true
+                                            text: areaPanel.modelData.summary
+                                            elide: Text.ElideRight
+                                        }
+                                        Caption { text: monitor.clockTime(areaPanel.modelData.last); Layout.rightMargin: 6 }
+                                    }
+                                }
+                                InfoGrid {
+                                    visible: areaPanel.open && areaPanel.modelData.pcie.length > 0
+                                    Layout.fillWidth: true
+                                    Layout.leftMargin: 32
+                                    Layout.rightMargin: 8
+                                    labelWidth: 150
+                                    rows: areaPanel.modelData.pcie.map(device => ({
+                                        label: device.address + (device.label ? " · " + device.label : ""),
+                                        value: qsTr("%1 correctable · %2 uncorrectable errors").arg(device.correctable).arg(device.nonfatal + device.fatal)}))
+                                }
+                                Repeater {
+                                    model: areaPanel.open ? areaPanel.modelData.groups : []
+                                    RowLayout {
+                                        required property var modelData
+                                        Layout.fillWidth: true
+                                        Layout.leftMargin: 8
+                                        Layout.rightMargin: 14
+                                        spacing: 10
+                                        Label {
+                                            Layout.preferredWidth: 40
+                                            Layout.alignment: Qt.AlignTop
+                                            horizontalAlignment: Text.AlignRight
+                                            text: modelData.count + "×"
+                                            color: monitor.severityColor(modelData.severity)
+                                            font.pixelSize: 12
+                                        }
+                                        Label {
+                                            Layout.fillWidth: true
+                                            text: modelData.message
+                                            color: modelData.severity !== "info" ? monitor.ink : monitor.muted
+                                            font.pixelSize: 12
+                                            textFormat: Text.PlainText
+                                            wrapMode: Text.WrapAnywhere
+                                        }
+                                        Caption { Layout.alignment: Qt.AlignTop; text: monitor.clockTime(modelData.clock) }
+                                    }
+                                }
+                                Item { visible: areaPanel.open; implicitHeight: 4 }
+                            }
+                        }
+                    }
+                    Caption {
+                        text: qsTr("Warnings and errors from this boot's kernel log, by part of the computer. Green: only routine messages. Clear hides the tab's dot and Overview's banner until something new happens; the messages stay here.")
+                        wrapMode: Text.Wrap
+                        Layout.fillWidth: true
                     }
                 }
             }

@@ -40,7 +40,8 @@ const QStringList Options = {
 };
 constexpr int RestAfterMs = 4000;
 constexpr int BaselineFollowUpMs = 500;  // the reading after a baseline, so rates show within about a second
-constexpr int PowerCheckMs = 2000;  // how soon a plugged-in charger brings back the normal sampling interval
+constexpr int PowerCheckMs = 2000;
+constexpr int KernelCheckMs = 30000;  // how often pages other than Kernel look for kernel trouble  // how soon a plugged-in charger brings back the normal sampling interval
 
 QString gnomeSetting(const QString &key)
 {
@@ -157,6 +158,7 @@ Dashboard::Dashboard(QQmlApplicationEngine *engine, QQuickWindow *window, QObjec
     connect(window, SIGNAL(optionChanged(QString,QVariant)), this, SLOT(saveOption(QString,QVariant)));
     connect(window, SIGNAL(checkVulkanRequested()), this, SLOT(checkVulkan()));
     connect(window, SIGNAL(scanDirectory(QString)), this, SLOT(scan(QString)));
+    connect(window, SIGNAL(clearKernelAlerts()), this, SLOT(clearKernelAlerts()));
     connect(window, SIGNAL(pageChanged()), this, SLOT(pageChanged()));
     connect(window, SIGNAL(pausedChanged()), this, SLOT(pauseChanged()));
     connect(window, SIGNAL(batteryHoursChanged()), this, SLOT(battery()));
@@ -457,6 +459,12 @@ void Dashboard::sample()
     else
         arguments << QStringLiteral("--quick");
 
+    // Kernel trouble: every reading on its page, every 30 s elsewhere for the tab's dot and Overview's banner.
+    if (!resting && (page == property("kernelPage").toInt() || !m_kernelClock.isValid() || m_kernelClock.hasExpired(KernelCheckMs))) {
+        m_kernelClock.restart();
+        run(QStringLiteral("kernel"), {QStringLiteral("--kernel")}, [this](const QJSValue &data) { set(QStringLiteral("kernel"), data); });
+    }
+
     runRaw(QStringLiteral("live"), arguments, [this](const QByteArray &output) {
         if (!m_window->isVisible() || property("paused").toBool())
             return true;
@@ -480,6 +488,12 @@ void Dashboard::sample()
             QTimer::singleShot(BaselineFollowUpMs, this, &Dashboard::sample);
         return true;
     }, [this] { set(QStringLiteral("sampleFailed"), true); });
+}
+
+void Dashboard::clearKernelAlerts()
+{
+    run(QStringLiteral("kernel"), {QStringLiteral("--kernel"), QStringLiteral("--clear")},
+        [this](const QJSValue &data) { set(QStringLiteral("kernel"), data); });
 }
 
 void Dashboard::open(const QString &token)

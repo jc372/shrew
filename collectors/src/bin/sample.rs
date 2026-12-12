@@ -1,6 +1,6 @@
 //! `sample`: the live reading, and the other modes in docs/COLLECTORS.md.
 
-use shrew_collectors::{history, panel, power, sample, sensors, system};
+use shrew_collectors::{history, kernel, panel, power, sample, sensors, system};
 
 fn main() {
     let arguments: Vec<String> = std::env::args().skip(1).collect();
@@ -14,6 +14,8 @@ fn main() {
         system::system_info()
     } else if has("--fans") {
         serde_json::json!(sensors::fan_speeds())
+    } else if has("--kernel") {
+        kernel::kernel_report(has("--clear"))
     } else if has("--drive-log") {
         history::drive_log()
     } else if has("--panel") {

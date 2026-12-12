@@ -1,7 +1,7 @@
 //! The live reading the dashboard asks for every refresh.
 
 use crate::gpu::graphics_devices;
-use crate::network::{network_apps, sockets_now, wifi_links};
+use crate::network::{adapter_details, network_apps, sockets_now, wifi_links};
 use crate::power::{battery_supplies, battery_sysfs, power_parts};
 use crate::sensors::{display_temperatures, hardware, slowdowns};
 use crate::util::*;
@@ -211,10 +211,7 @@ pub fn sample(options: Options) -> Map<String, Value> {
                 "capacity": numeric(device.join("size"), 1.0).map(|sectors| sectors * 512.0),
             }));
         }
-        for interface in net.keys() {
-            let device = root.join("class/net").join(interface);
-            network_info.insert(interface.clone(), json!({"state": read(device.join("operstate")), "speed": numeric(device.join("speed"), 1.0)}));
-        }
+        network_info = adapter_details(net.keys());
     }
     let load_text = read("/proc/loadavg");
     let load: Vec<&str> = load_text.split_whitespace().collect();

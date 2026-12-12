@@ -20,6 +20,7 @@ Item {
         network: "M8 20 V5 L4 9 M8 5 L12 9 M16 4 V19 L12 15 M16 19 L20 15",
         sensors: "M10 14 V5 A2 2 0 0 1 14 5 V14 A4 4 0 1 1 10 14 M12 10 V17",
         system: "M3 5 H21 V16 H3 Z M9 20 H15 M12 16 V20",
+        kernel: "M4 5 H20 V19 H4 Z M7 9 L10 12 L7 15 M12 15 H16",
         aio: "M12 3 C8 9 6 12 6 15 A6 6 0 0 0 18 15 C18 12 16 9 12 3 Z",
         customize: "M4 20 C4 16 6 15 9 15 L9 15 C11 17 9 20 4 20 M9 14 L18 4 L20 6 L11 16",
         pause: "M8 5 V19 M16 5 V19",
