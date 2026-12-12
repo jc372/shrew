@@ -43,7 +43,7 @@ The field names follow Linux's own today, so other systems fill in the same name
 | `net` | `{"name": [received bytes, sent bytes]}` |
 | `disks` | `{"name": [read bytes, written bytes, busy ms, reads, read ms, writes, write ms, waiting]}` |
 | `physicalDisks` | Names in `disks` that are real drives |
-| `diskInfo`, `networkInfo` | With `--details`: `{"name": {"model", "capacity"}}` and `{"name": {"state", "speed"}}` |
+| `diskInfo`, `networkInfo` | With `--details`: `{"name": {"model", "capacity"}}` and `{"name": {"state", "speed", ...}}`. Each adapter may add `receiveSpeed` and `sendSpeed` (Mbit/s), `errors` and `dropped` ([received, sent]), `kind` ("Ethernet", "Wi-Fi", "Mobile broadband", "Tunnel", "Loopback" or null), `description`, `mac`, `mtu`, `ipv4` and `ipv6` (lists of "address/prefix"), `routers`, `dns` (lists), and `dnsSuffix`. The Network page shows them when `ipv4` is there |
 | `mounts` | With `--details`: the storage list |
 | `temperatures`, `temperatureAlerts` | Sensors grouped for display, and any at their limit |
 | `gpus` | One record per GPU: name, driver, load, memory used and total, temperature, clocks (each may be null) |

@@ -5,6 +5,7 @@ pub mod util;
 pub mod diskmap;
 pub mod gpu;
 pub mod history;
+pub mod kernel;
 pub mod network;
 pub mod power;
 pub mod sample;

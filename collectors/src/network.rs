@@ -1,8 +1,11 @@
-//! Apps using the network (from `ss`), and Wi-Fi links (from `iw`).
+//! Apps using the network (from `ss`), Wi-Fi links (from `iw`), and each adapter's details: addresses, routers,
+//! DNS, kind and errors, in the same fields as the Windows collectors.
 
 use crate::util::*;
 use serde_json::{json, Map, Value};
 use std::collections::BTreeMap;
+use std::ffi::CStr;
+use std::net::{Ipv4Addr, Ipv6Addr};
 
 /// {pid: {connection: bytes sent and received}} from `ss -tinpHO`, without traffic inside this computer.
 pub fn app_sockets(text: &str) -> BTreeMap<i64, Map<String, Value>> {
@@ -114,6 +117,169 @@ pub fn wifi_links() -> Vec<Value> {
     links
 }
 
+/// Each interface's IPv4 and IPv6 addresses with their prefix length ("192.0.2.2/24"), from getifaddrs.
+pub fn interface_addresses() -> BTreeMap<String, (Vec<String>, Vec<String>)> {
+    let mut found: BTreeMap<String, (Vec<String>, Vec<String>)> = BTreeMap::new();
+    unsafe {
+        let mut list: *mut libc::ifaddrs = std::ptr::null_mut();
+        if libc::getifaddrs(&mut list) != 0 {
+            return found;
+        }
+        let mut entry = list;
+        while !entry.is_null() {
+            let item = &*entry;
+            entry = item.ifa_next;
+            if item.ifa_addr.is_null() || item.ifa_name.is_null() {
+                continue;
+            }
+            let name = CStr::from_ptr(item.ifa_name).to_string_lossy().into_owned();
+            match (*item.ifa_addr).sa_family as libc::c_int {
+                libc::AF_INET => {
+                    let address = Ipv4Addr::from(u32::from_be((*(item.ifa_addr as *const libc::sockaddr_in)).sin_addr.s_addr));
+                    let prefix = if item.ifa_netmask.is_null() { 32 } else {
+                        u32::from_be((*(item.ifa_netmask as *const libc::sockaddr_in)).sin_addr.s_addr).count_ones()
+                    };
+                    found.entry(name).or_default().0.push(format!("{address}/{prefix}"));
+                }
+                libc::AF_INET6 => {
+                    let address = Ipv6Addr::from((*(item.ifa_addr as *const libc::sockaddr_in6)).sin6_addr.s6_addr);
+                    let prefix: u32 = if item.ifa_netmask.is_null() { 128 } else {
+                        (*(item.ifa_netmask as *const libc::sockaddr_in6)).sin6_addr.s6_addr.iter().map(|byte| byte.count_ones()).sum()
+                    };
+                    found.entry(name).or_default().1.push(format!("{address}/{prefix}"));
+                }
+                _ => {}
+            }
+        }
+        libc::freeifaddrs(list);
+    }
+    found
+}
+
+/// Routers by interface, from `/proc/net/route` and `/proc/net/ipv6_route`: IPv4 first, each once.
+pub fn routers(ipv4: &str, ipv6: &str) -> BTreeMap<String, Vec<String>> {
+    let mut found: BTreeMap<String, Vec<String>> = BTreeMap::new();
+    let mut add = |interface: &str, router: String| {
+        let list = found.entry(interface.to_owned()).or_default();
+        if !list.contains(&router) {
+            list.push(router);
+        }
+    };
+    // Iface Destination Gateway Flags ...: the gateway in hex, in memory order. 2 is RTF_GATEWAY.
+    for line in ipv4.lines().skip(1) {
+        let cells: Vec<&str> = line.split_whitespace().collect();
+        let (Some(gateway), Some(flags)) = (cells.get(2).and_then(|hex| u32::from_str_radix(hex, 16).ok()),
+                                             cells.get(3).and_then(|hex| u32::from_str_radix(hex, 16).ok())) else { continue };
+        if gateway != 0 && flags & 2 != 0 {
+            add(cells[0], Ipv4Addr::from(gateway.to_le_bytes()).to_string());
+        }
+    }
+    // Destination, length, source, length, next hop, metric, refs, use, flags, device.
+    for line in ipv6.lines() {
+        let cells: Vec<&str> = line.split_whitespace().collect();
+        if cells.len() < 10 || u32::from_str_radix(cells[8], 16).map_or(true, |flags| flags & 2 == 0) {
+            continue;
+        }
+        let Ok(hop) = u128::from_str_radix(cells[4], 16) else { continue };
+        if hop != 0 {
+            add(cells[9], Ipv6Addr::from(hop).to_string());
+        }
+    }
+    found
+}
+
+/// DNS servers and search domains from resolv.conf text. A local stub (systemd-resolved's 127.0.0.53) isn't a server
+/// anyone set, so it's left out.
+pub fn resolv_conf(text: &str) -> (Vec<String>, Vec<String>) {
+    let (mut servers, mut domains) = (Vec::new(), Vec::new());
+    for line in text.lines() {
+        let mut cells = line.split_whitespace();
+        match cells.next() {
+            Some("nameserver") => {
+                if let Some(server) = cells.next().filter(|server| !server.starts_with("127.0.0.5")) {
+                    servers.push(server.to_owned());
+                }
+            }
+            Some("search") | Some("domain") => domains = cells.map(str::to_owned).collect(),
+            _ => {}
+        }
+    }
+    (servers, domains)
+}
+
+/// One link's DNS servers and domains from systemd-resolved's state file (`SERVERS=`, `DOMAINS=`).
+pub fn resolved_link(text: &str) -> Option<(Vec<String>, Vec<String>)> {
+    let field = |key: &str| text.lines().find_map(|line| line.strip_prefix(key)).map(|value| {
+        value.split_whitespace().map(|cell| cell.split(['#', '%']).next().unwrap_or(cell).to_owned()).collect::<Vec<_>>()
+    });
+    let servers = field("SERVERS=");
+    let domains = field("DOMAINS=");
+    (servers.is_some() || domains.is_some()).then(|| (servers.unwrap_or_default(), domains.unwrap_or_default()))
+}
+
+/// A udev property of the device, such as its model from the hardware database.
+fn udev_property(index: &str, key: &str) -> String {
+    let text = read(format!("/run/udev/data/n{index}"));
+    text.lines().find_map(|line| line.strip_prefix("E:").and_then(|line| line.strip_prefix(key)).and_then(|line| line.strip_prefix('=')))
+        .unwrap_or_default().to_owned()
+}
+
+/// `networkInfo` for the interfaces named: state and speed, plus the details the Windows collectors give: kind,
+/// description, MAC, MTU, IPv4 and IPv6 with prefix, routers, DNS servers and suffix, link speeds, errors and drops.
+pub fn adapter_details<'a>(interfaces: impl IntoIterator<Item = &'a String>) -> Map<String, Value> {
+    let root = sys();
+    let addresses = interface_addresses();
+    let routes = routers(&read("/proc/net/route"), &read("/proc/net/ipv6_route"));
+    let mut global = resolv_conf(&read("/etc/resolv.conf"));
+    if global.0.is_empty() {
+        global = resolv_conf(&read("/run/systemd/resolve/resolv.conf"));
+    }
+    let mut info = Map::new();
+    for interface in interfaces {
+        let device = root.join("class/net").join(interface);
+        let index = read(device.join("ifindex"));
+        let state = read(device.join("operstate"));
+        let speed = numeric(device.join("speed"), 1.0).filter(|speed| *speed > 0.0 && state == "up");
+        let devtype = regex!(r"(?m)^DEVTYPE=(.*)$").captures(&read(device.join("uevent"))).map(|found| found[1].to_owned()).unwrap_or_default();
+        let kind = match (devtype.as_str(), read(device.join("type")).as_str()) {
+            ("wlan", _) => json!("Wi-Fi"),
+            ("wwan", _) => json!("Mobile broadband"),
+            ("wireguard", _) | (_, "65534" | "768" | "769" | "776" | "778" | "823") => json!("Tunnel"),
+            (_, "772") => json!("Loopback"),
+            ("", "1") if device.join("device").exists() => json!("Ethernet"),
+            _ => Value::Null,
+        };
+        let mut description = udev_property(&index, "ID_MODEL_FROM_DATABASE");
+        if description.is_empty() {
+            description = std::fs::read_link(device.join("device/driver")).map(|driver| name(&driver)).unwrap_or_default();
+        }
+        let mac = read(device.join("address"));
+        let (ipv4, ipv6) = addresses.get(interface).cloned().unwrap_or_default();
+        let routers = routes.get(interface).cloned().unwrap_or_default();
+        // systemd-resolved knows each link's own servers; otherwise resolv.conf's go with the links that have a router.
+        let (dns, domains) = resolved_link(&read(format!("/run/systemd/resolve/netif/{index}")))
+            .unwrap_or_else(|| if routers.is_empty() { Default::default() } else { global.clone() });
+        let statistic = |name: &str| numeric(device.join("statistics").join(name), 1.0).map(|value| value as i64);
+        let pair = |first: &str, second: &str| match (statistic(first), statistic(second)) {
+            (Some(first), Some(second)) => json!([first, second]),
+            _ => Value::Null,
+        };
+        info.insert(interface.clone(), json!({
+            "state": state,
+            "speed": numeric(device.join("speed"), 1.0),
+            "receiveSpeed": speed, "sendSpeed": speed,
+            "errors": pair("rx_errors", "tx_errors"), "dropped": pair("rx_dropped", "tx_dropped"),
+            "kind": kind,
+            "description": if description.is_empty() { Value::Null } else { json!(description) },
+            "mac": if mac.is_empty() || mac.bytes().all(|byte| byte == b'0' || byte == b':') { Value::Null } else { json!(mac) },
+            "mtu": numeric(device.join("mtu"), 1.0).map(|mtu| mtu as i64),
+            "ipv4": ipv4, "ipv6": ipv6, "routers": routers, "dns": dns,
+            "dnsSuffix": if domains.is_empty() { Value::Null } else { json!(domains.join(" ")) },
+        }));
+    }
+    info
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -135,5 +301,35 @@ mod tests {
                                      "receive": 720.6, "send": 1080.6})));
         assert_eq!(wifi_link("Not connected."), None);
         assert_eq!(wifi_link("\tfreq: 2484\n\tsignal: -60 dBm").unwrap()["channel"], json!(14));
+    }
+
+    #[test]
+    fn router_tables() {
+        let ipv4 = "Iface\tDestination\tGateway \tFlags\tRefCnt\tUse\tMetric\tMask\n\
+                    wlan0\t00000000\t010200C0\t0003\t0\t0\t600\t00000000\n\
+                    wlan0\t000200C0\t00000000\t0001\t0\t0\t600\t00FFFFFF\n\
+                    eth0\t00000000\t016433C6\t0003\t0\t0\t100\t00000000\n";
+        let ipv6 = "00000000000000000000000000000000 00 00000000000000000000000000000000 00 fe800000000000000000000000000001 00000400 00000001 00000000 00450003 wlan0\n\
+                    fe800000000000000000000000000000 40 00000000000000000000000000000000 00 00000000000000000000000000000000 00000100 00000001 00000000 00000001 wlan0\n";
+        let found = routers(ipv4, ipv6);
+        assert_eq!(found["wlan0"], vec!["192.0.2.1".to_owned(), "fe80::1".to_owned()]);
+        assert_eq!(found["eth0"], vec!["198.51.100.1".to_owned()]);
+    }
+
+    #[test]
+    fn dns() {
+        assert_eq!(resolv_conf("# by NetworkManager\nsearch lan home\nnameserver 192.0.2.1\nnameserver 127.0.0.53\nnameserver 2001:db8::1\n"),
+                   (vec!["192.0.2.1".to_owned(), "2001:db8::1".to_owned()], vec!["lan".to_owned(), "home".to_owned()]));
+        assert_eq!(resolved_link("# This is private data.\nADMIN_STATE=yes\nSERVERS=192.0.2.1 1.1.1.1#cloudflare-dns.com\nDOMAINS=lan\n"),
+                   Some((vec!["192.0.2.1".to_owned(), "1.1.1.1".to_owned()], vec!["lan".to_owned()])));
+        assert_eq!(resolved_link("ADMIN_STATE=yes\n"), None);
+    }
+
+    #[test]
+    fn loopback_addresses() {
+        let found = interface_addresses();
+        if let Some((ipv4, _)) = found.get("lo") {
+            assert!(ipv4.contains(&"127.0.0.1/8".to_owned()));
+        }
     }
 }

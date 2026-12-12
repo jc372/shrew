@@ -73,6 +73,7 @@ public slots:
     void stopPing();
     void sample();
     void sensors();
+    void clearKernelAlerts();
     void fans();
     void rest();
     void wake();
@@ -100,6 +101,7 @@ private:
     QTimer *m_restTimer;
     QTimer *m_budgetTimer;
     QElapsedTimer m_clock;
+    QElapsedTimer m_kernelClock;
     std::optional<std::pair<double, double>> m_cpuUsed;  // process CPU seconds, clock seconds
     FrameBudget m_budget;
 };
