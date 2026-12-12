@@ -15,7 +15,7 @@ context and read [project state](docs/STATE.md) before changing it.
 Releases: set the version in `CMakeLists.txt` (and the two `Cargo.toml`s, then `cargo update -w`), add the release to
 the AppStream file, and push a tag `vX.Y.Z`. `.github/workflows/release.yml` builds, installs and runs the Debian, Fedora
 and portable packages for x86_64 and aarch64 and the Arch x86_64 package, and drafts the release; jc publishes it.
-Arch's aarch64 package comes from an Arch ARM machine: `PKGEXT=.pkg.tar.zst makepkg -f` in a build directory, then
+Arch's aarch64 package comes from an Arch ARM machine: `PKGEXT=.pkg.tar.zst makepkg -f` in the build directory (it needs `PKGBUILD` and `shrew.install` together), then
 `gh release upload` it and its line in `SHA256SUMS`. The README links to the latest release, so it needs no change.
 
 ## Project rules
