@@ -25,6 +25,11 @@
     </screenshot>
   </screenshots>
   <releases>
+    <release version="0.2.1" date="2026-12-13">
+      <description>
+        <p>Adds a Kernel page with alerts for message floods and failed suspends, shows how the last boot ended, and adds network adapter details and a hint when iw is missing.</p>
+      </description>
+    </release>
     <release version="0.2.0" date="2026-12-11">
       <description>
         <p>Shrew is now a native program in C++ and Rust and no longer needs Python: it starts faster and uses less memory. Adds a Power page showing what keeps the hardware awake and the busiest apps, a longer sampling interval on battery, scenes that hold still on battery, an Exit item in the tray menu, Vulkan drawing where the GPU supports it, and third-party license notices in About. CPU use shows within a second of opening, and a slow sensor driver no longer holds up readings.</p>
