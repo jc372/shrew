@@ -1742,6 +1742,24 @@ ApplicationWindow {
                         color: entry.current ? monitor.accent : entry.hovered ? monitor.alternateSurface : "transparent"
                         border.width: entry.visualFocus ? 2 : 0
                         border.color: monitor.ink
+                        // Red alert in the kernel log (a flood, a failed suspend, a crash): the entry flashes until
+                        // Clear, even with moving animations off, because it is a warning, not decoration.
+                        Rectangle {
+                            id: kernelFlash
+                            objectName: entry.modelData.key === "kernel" ? "kernelFlash" : ""
+                            readonly property bool on: entry.modelData.key === "kernel" && monitor.kernelTrouble === "bad"
+                            anchors.fill: parent
+                            radius: parent.radius
+                            visible: on
+                            color: monitor.heatRed
+                            opacity: 0
+                            SequentialAnimation on opacity {
+                                running: kernelFlash.on && monitor.visible
+                                loops: Animation.Infinite
+                                NumberAnimation { to: 0.6; duration: 500; easing.type: Easing.InOutSine }
+                                NumberAnimation { to: 0.1; duration: 700; easing.type: Easing.InOutSine }
+                            }
+                        }
                     }
                     contentItem: Item {
                         PageIcon {
@@ -1753,9 +1771,10 @@ ApplicationWindow {
                         }
                         Rectangle {   // something unusual in the kernel log
                             visible: entry.modelData.key === "kernel" && monitor.kernelTrouble !== ""
-                            x: tabIcon.x + tabIcon.width - 5
-                            y: tabIcon.y - 3
-                            width: 9; height: 9; radius: 4.5
+                            x: tabIcon.x + tabIcon.width - (monitor.kernelTrouble === "bad" ? 7 : 5)
+                            y: tabIcon.y - (monitor.kernelTrouble === "bad" ? 5 : 3)
+                            width: monitor.kernelTrouble === "bad" ? 13 : 9
+                            height: width; radius: width / 2
                             color: monitor.kernelColor
                             border.color: monitor.surface
                             border.width: 1
@@ -3810,6 +3829,53 @@ ApplicationWindow {
                         color: previous && !previous.clean ? monitor.amber : monitor.muted
                         wrapMode: Text.Wrap
                         Layout.fillWidth: true
+                    }
+
+                    // What the previous boot's kernel log was full of before it ended without a shutdown.
+                    Panel {
+                        id: beforePanel
+                        objectName: "kernelBefore"
+                        readonly property var previous: monitor.kernel.previous || null
+                        readonly property var trouble: previous && !previous.clean ? previous.trouble || [] : []
+                        visible: trouble.length > 0
+                        border.color: monitor.heatRed
+                        implicitHeight: beforeBody.implicitHeight + 24
+                        ColumnLayout {
+                            id: beforeBody
+                            anchors.left: parent.left
+                            anchors.right: parent.right
+                            anchors.top: parent.top
+                            anchors.margins: 12
+                            spacing: 8
+                            Caption {
+                                Layout.fillWidth: true
+                                text: beforePanel.previous && beforePanel.previous.partial
+                                    ? qsTr("Before the previous boot ended (its last %1 kernel warnings and errors)").arg(Number(20000).toLocaleString(Qt.locale(), "f", 0))
+                                    : qsTr("Before the previous boot ended")
+                                color: monitor.heatRed
+                                font.weight: Font.DemiBold
+                                wrapMode: Text.Wrap
+                            }
+                            Repeater {
+                                model: beforePanel.trouble
+                                ColumnLayout {
+                                    required property var modelData
+                                    Layout.fillWidth: true
+                                    spacing: 2
+                                    Label {
+                                        Layout.fillWidth: true
+                                        text: qsTr("%1× %2").arg(Number(modelData.count).toLocaleString(Qt.locale(), "f", 0)).arg(modelData.message)
+                                        color: monitor.ink
+                                        textFormat: Text.PlainText
+                                        wrapMode: Text.Wrap
+                                    }
+                                    Caption {
+                                        Layout.fillWidth: true
+                                        text: qsTr("%1 to %2").arg(monitor.clockTime(modelData.since)).arg(monitor.clockTime(modelData.last))
+                                    }
+                                }
+                            }
+                        }
                     }
 
                     Panel {

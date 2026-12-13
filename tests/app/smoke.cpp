@@ -324,6 +324,70 @@ private slots:
         window->close();
     }
 
+    // A red alert in the kernel log (a failed suspend, an unclean end to the previous boot) flashes the Kernel entry
+    // and shows what the previous boot was full of. SHREW_TEST_SHOTS names a folder to save pictures of it in.
+    void kernelRedAlert()
+    {
+        QStringList warnings;
+        static QStringList *seen;
+        seen = &warnings;
+        qInstallMessageHandler([](QtMsgType, const QMessageLogContext &, const QString &text) {
+            if (text.contains(QLatin1String(".qml:")))
+                *seen << text;
+        });
+        QQmlApplicationEngine engine;
+        QQuickWindow *window = createWindow(*qGuiApp, engine);
+        QVERIFY(window);
+        Dashboard dashboard(&engine, window);
+        QVERIFY(QTest::qWaitFor([&] { return window->property("memoryPercent").toDouble() > 0 && dashboard.jobs.isEmpty(); }, 9000));
+        // Paused, the collectors can't replace the reading below with this computer's own.
+        window->setProperty("paused", true);
+        QVERIFY(QTest::qWaitFor([&] { return dashboard.jobs.isEmpty(); }, 9000));
+        const QString suspend = QStringLiteral("asus-glymur-ec 9-0076: PM: failed to suspend async: error -5");
+        const QJSValue reading = engine.toScriptValue(QVariantMap{
+            {QStringLiteral("uptime"), 600}, {QStringLiteral("errors"), 3}, {QStringLiteral("warnings"), 1}, {QStringLiteral("level"), QStringLiteral("bad")},
+            {QStringLiteral("previous"), QVariantMap{{QStringLiteral("clean"), false}, {QStringLiteral("ended"), 1797132412.0},
+                {QStringLiteral("partial"), true}, {QStringLiteral("trouble"), QVariantList{
+                    QVariantMap{{QStringLiteral("source"), QStringLiteral("asus-glymur-ec 9-0076")}, {QStringLiteral("message"), suspend},
+                                {QStringLiteral("count"), 1470}, {QStringLiteral("since"), 1797132000.0}, {QStringLiteral("last"), 1797132412.0}},
+                    QVariantMap{{QStringLiteral("source"), QStringLiteral("geni_i2c a84000.i2c")},
+                                {QStringLiteral("message"), QStringLiteral("geni_i2c a84000.i2c: GPI transfer failed: -5")},
+                                {QStringLiteral("count"), 13336}, {QStringLiteral("since"), 1797100384.0}, {QStringLiteral("last"), 1797132412.0}}}}}},
+            {QStringLiteral("alerts"), QVariantList{
+                QVariantMap{{QStringLiteral("severity"), QStringLiteral("bad")}, {QStringLiteral("kind"), QStringLiteral("boot")}, {QStringLiteral("key"), QStringLiteral("boot")},
+                            {QStringLiteral("text"), QStringLiteral("The previous boot ended without a clean shutdown (a freeze, crash or power loss). Before it ended: 1470× ") + suspend}},
+                QVariantMap{{QStringLiteral("severity"), QStringLiteral("warn")}, {QStringLiteral("kind"), QStringLiteral("pcie")}, {QStringLiteral("key"), QStringLiteral("pcie")},
+                            {QStringLiteral("text"), QStringLiteral("6 correctable PCIe errors on 0005:00:00.0 (SSD) this boot")}}}}});
+        window->setProperty("kernel", QVariant::fromValue(reading));
+        QCOMPARE(window->property("kernelTrouble").toString(), QStringLiteral("bad"));
+        window->setProperty("page", window->property("overviewPage"));
+        QQuickItem *flash = nullptr;
+        QVERIFY(QTest::qWaitFor([&] { return (flash = findItem(window->contentItem(), QStringLiteral("kernelFlash"))); }, 3000));
+        QVERIFY(flash->isVisible());
+        QVERIFY(QTest::qWaitFor([&] { return flash->opacity() > 0.3; }, 3000));
+        const QString shots = qEnvironmentVariable("SHREW_TEST_SHOTS");
+        if (!shots.isEmpty())
+            window->grabWindow().save(shots + QStringLiteral("/kernel-alert-overview.png"));
+        window->setProperty("page", window->property("kernelPage"));
+        QQuickItem *before = nullptr;
+        QVERIFY(QTest::qWaitFor([&] { return (before = findItem(window->contentItem(), QStringLiteral("kernelBefore"))); }, 3000));
+        QVERIFY(before->isVisible());
+        QTest::qWait(300);
+        if (!shots.isEmpty())
+            window->grabWindow().save(shots + QStringLiteral("/kernel-alert-page.png"));
+        // Yellow only: no flashing.
+        QJSValue calm = engine.toScriptValue(QVariantMap{{QStringLiteral("uptime"), 600}, {QStringLiteral("alerts"), QVariantList{
+            QVariantMap{{QStringLiteral("severity"), QStringLiteral("warn")}, {QStringLiteral("kind"), QStringLiteral("pcie")}, {QStringLiteral("key"), QStringLiteral("pcie")},
+                        {QStringLiteral("text"), QStringLiteral("6 correctable PCIe errors")}}}}});
+        window->setProperty("kernel", QVariant::fromValue(calm));
+        QCOMPARE(window->property("kernelTrouble").toString(), QStringLiteral("warn"));
+        QVERIFY(!flash->isVisible());
+        qInstallMessageHandler(nullptr);
+        QVERIFY2(warnings.isEmpty(), qPrintable(warnings.join(u'\n')));
+        dashboard.close();
+        window->close();
+    }
+
     // Each theme keeps its own outfit and background, the Customize cards and the dressing preview show them, and they
     // survive a restart. Settings from before per-theme looks become the current theme's.
     void themeLooks()
