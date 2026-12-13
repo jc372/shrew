@@ -560,14 +560,16 @@ ApplicationWindow {
     // elsewhere so the tab and Overview can say when something unusual happens.
     property var kernel: ({})
     readonly property var kernelAlerts: kernel.alerts || []
-    readonly property string kernelTrouble: kernelAlerts.some(alert => alert.severity === "bad") ? "bad" : kernelAlerts.length ? "warn" : ""
+    // "info" alerts (a few correctable PCIe errors) are shown on the Kernel page, grey, but are not trouble.
+    readonly property var kernelTroubleAlerts: kernelAlerts.filter(alert => alert.severity !== "info")
+    readonly property string kernelTrouble: kernelAlerts.some(alert => alert.severity === "bad") ? "bad" : kernelTroubleAlerts.length ? "warn" : ""
     readonly property color kernelColor: kernelTrouble === "bad" ? heatRed : amber
     function severityColor(severity) { return severity === "bad" ? heatRed : severity === "warn" ? amber : muted }
     // Kernel messages by part of the computer: trouble first, then in a fixed order.
     readonly property var kernelAreaOrder: ["Kernel", "Storage", "PCIe", "USB", "Display & GPU", "Audio", "Wi-Fi & Bluetooth",
         "Camera & video", "Keyboard & input", "Power", "Heat", "Memory", "System & firmware", "Other"]
     readonly property var kernelAreas: {
-        const rank = {bad: 0, warn: 1, ok: 2}
+        const rank = {bad: 0, warn: 1, info: 2, ok: 3}
         const areas = {}
         const area = name => {
             if (!areas[name])
@@ -588,7 +590,7 @@ ApplicationWindow {
             const entry = area("PCIe")
             entry.pcie = links
             for (const device of links)
-                worse(entry, device.fatal + device.nonfatal > 0 ? "bad" : device.correctable > 0 ? "warn" : "ok")
+                worse(entry, device.fatal + device.nonfatal > 0 ? "bad" : device.correctable >= 100 ? "warn" : device.correctable > 0 ? "info" : "ok")
         }
         return Object.values(areas).map(entry => {
             const errors = entry.pcie.reduce((sum, device) => sum + device.correctable + device.nonfatal + device.fatal, 0)
@@ -1855,7 +1857,7 @@ ApplicationWindow {
                     Hero {}
 
                     Panel {
-                        visible: monitor.kernelAlerts.length > 0
+                        visible: monitor.kernelTroubleAlerts.length > 0
                         border.color: monitor.kernelColor
                         border.width: 2
                         implicitHeight: kernelBanner.implicitHeight + 20
@@ -1869,8 +1871,8 @@ ApplicationWindow {
                             Rectangle { implicitWidth: 10; implicitHeight: 10; radius: 5; color: monitor.kernelColor }
                             Label {
                                 Layout.fillWidth: true
-                                text: (monitor.kernelAlerts[0] || {}).text || ""
-                                    + (monitor.kernelAlerts.length > 1 ? qsTr("  (and %1 more)").arg(monitor.kernelAlerts.length - 1) : "")
+                                text: (monitor.kernelTroubleAlerts[0] || {}).text || ""
+                                    + (monitor.kernelTroubleAlerts.length > 1 ? qsTr("  (and %1 more)").arg(monitor.kernelTroubleAlerts.length - 1) : "")
                                 color: monitor.ink
                                 textFormat: Text.PlainText
                                 elide: Text.ElideRight
@@ -3880,7 +3882,7 @@ ApplicationWindow {
 
                     Panel {
                         visible: monitor.kernelAlerts.length > 0
-                        border.color: monitor.kernelColor
+                        border.color: monitor.kernelTrouble ? monitor.kernelColor : monitor.muted
                         implicitHeight: alertBody.implicitHeight + 24
                         ColumnLayout {
                             id: alertBody
@@ -3891,7 +3893,7 @@ ApplicationWindow {
                             spacing: 8
                             RowLayout {
                                 Layout.fillWidth: true
-                                Caption { Layout.fillWidth: true; text: qsTr("Unusual right now"); color: monitor.kernelColor; font.weight: Font.DemiBold }
+                                Caption { Layout.fillWidth: true; text: monitor.kernelTrouble ? qsTr("Unusual right now") : qsTr("For your information"); color: monitor.kernelTrouble ? monitor.kernelColor : monitor.muted; font.weight: Font.DemiBold }
                                 ActionButton { text: qsTr("Clear"); onClicked: monitor.clearKernelAlerts() }
                             }
                             Repeater {

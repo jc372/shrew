@@ -18,6 +18,8 @@ const FLOOD_WINDOW: f64 = 10.0 * 60.0;
 const BIG_FLOOD: i64 = 1000;
 /// Error kinds remembered from earlier boots, so only ones never seen before count as new.
 const KNOWN_LIMIT: usize = 2000;
+/// Correctable PCIe errors in one boot that make a struggling link: below this they are information, not trouble.
+const MANY_CORRECTABLE: i64 = 100;
 /// Errors first seen this long after the boot's first kernel line are new trouble, not start-up noise.
 const SETTLED: f64 = 5.0 * 60.0;
 const KEPT_LINES: usize = 40;
@@ -31,8 +33,12 @@ pub fn classify(message: &str) -> (&'static str, &'static str) {
         ("crash", "bad")
     } else if message.starts_with("Kernel warning: ") {
         ("crash", "warn")
-    } else if regex!(r"\bAER\b|PCIe Bus Error").is_match(message) {
-        ("pcie", if regex!(r"(?i)uncorrect|fatal").is_match(message) { "bad" } else { "warn" })
+    } else if regex!(r"\bAER\b|PCIe Bus Error|error status/mask=|\[\s*\d+\]\s+\S.*\|\s*(Receiver|Transmitter)\b").is_match(message) {
+        // A PCIe error report and its detail lines, such as "nvme 0005:01:00.0:   [12] Timeout | Transmitter | Data
+        // Link Layer": checked before storage, whose "nvme ... timeout" it would otherwise match (A16, 2026-12-13).
+        // A correctable error is one the hardware fixed itself by sending the data again: information, not trouble.
+        // Its counter (`alerts`) says when there are many.
+        ("pcie", if regex!(r"(?i)uncorrect|fatal").is_match(message) { "bad" } else { "info" })
     } else if regex!(r"(?i)nvme\S* .*(timeout|reset|abort)|I/O error|blk_update_request|EXT4-fs error|BTRFS (error|critical)").is_match(message) {
         ("storage", "bad")
     } else if regex!(r"(?i)PM: Some devices failed to (suspend|resume)").is_match(message) {
@@ -226,10 +232,19 @@ pub fn alerts(state: &Map<String, Value>, pcie: &[Value], now: f64, earlier: &Ha
     for device in pcie {
         let (fatal, nonfatal, correctable) = (device["fatal"].as_i64().unwrap_or(0), device["nonfatal"].as_i64().unwrap_or(0), device["correctable"].as_i64().unwrap_or(0));
         let name = format!("{}{}", get_str(device, "address"), device["label"].as_str().map(|label| format!(" ({label})")).unwrap_or_default());
+        let key = format!("pcie {name}");
+        let errors = |count: i64| if count == 1 { "error" } else { "errors" };
         if fatal + nonfatal > 0 {
-            add("bad", "pcie", format!("{} uncorrectable PCIe errors on {name}", fatal + nonfatal), &format!("pcie {name}"), (fatal + nonfatal + correctable) as f64);
+            add("bad", "pcie", format!("{} uncorrectable PCIe {} on {name}: data on this link may have been lost or the device \
+                reset. Save your work, restart, and check for firmware and kernel updates.", fatal + nonfatal, errors(fatal + nonfatal)), &key, (fatal + nonfatal + correctable) as f64);
+        } else if correctable >= MANY_CORRECTABLE {
+            add("warn", "pcie", format!("{correctable} correctable PCIe errors on {name} this boot: the hardware still fixes each \
+                one, but this many means the link is struggling. Restart, check for firmware and kernel updates, and watch for \
+                freezes."), &key, correctable as f64);
         } else if correctable > 0 {
-            add("warn", "pcie", format!("{correctable} correctable PCIe errors on {name} this boot"), &format!("pcie {name}"), correctable as f64);
+            add("info", "pcie", format!("{correctable} correctable PCIe {} on {name} this boot: the hardware sent the data \
+                again by itself, so nothing was lost. Only a concern if they climb into the hundreds, or come with freezes or \
+                uncorrectable errors.", errors(correctable)), &key, correctable as f64);
         }
     }
     let empty = Map::new();
@@ -249,6 +264,8 @@ pub fn alerts(state: &Map<String, Value>, pcie: &[Value], now: f64, earlier: &Ha
             add("warn", kind, if count > 1 { format!("{count}× {}", get_str(group, "message")) } else { get_str(group, "message").to_owned() });
         } else if kind == "pcie" && severity == "bad" {
             add("bad", kind, summary);
+        } else if kind == "pcie" {
+            // Correctable errors and detail lines: the counters above speak for them.
         } else if count >= BIG_FLOOD && flood >= FLOOD_LINES {
             add("bad", kind, format!("Flooding the log: {count} lines this boot, {flood} in the last 10 minutes: {summary}"));
         } else if kind == "power" && severity == "bad" {
@@ -275,7 +292,7 @@ pub fn alerts(state: &Map<String, Value>, pcie: &[Value], now: f64, earlier: &Ha
     if let Some(cleared) = state.get("cleared").and_then(Value::as_object) {
         found.retain(|alert| cleared.get(get_str(alert, "key")).and_then(Value::as_f64).is_none_or(|seen| alert["mark"].as_f64().unwrap_or(0.0) > seen));
     }
-    found.sort_by_key(|alert| if alert["severity"] == "bad" { 0 } else { 1 });
+    found.sort_by_key(|alert| match alert["severity"].as_str() { Some("bad") => 0, Some("warn") => 1, _ => 2 });
     found.truncate(12);
     found
 }
@@ -392,9 +409,11 @@ pub fn trouble() -> Value {
     summary(report["alerts"].as_array().map_or(&[][..], Vec::as_slice))
 }
 
+/// The tray's reading: "info" alerts (such as a few correctable PCIe errors) are left out.
 fn summary(alerts: &[Value]) -> Value {
-    let level = if alerts.iter().any(|alert| alert["severity"] == "bad") { "bad" } else if alerts.is_empty() { "" } else { "warn" };
-    json!({"level": level, "text": alerts.first().map_or("", |alert| get_str(alert, "text")), "count": alerts.len()})
+    let trouble: Vec<&Value> = alerts.iter().filter(|alert| alert["severity"] != "info").collect();
+    let level = if trouble.iter().any(|alert| alert["severity"] == "bad") { "bad" } else if trouble.is_empty() { "" } else { "warn" };
+    json!({"level": level, "text": trouble.first().map_or("", |alert| get_str(alert, "text")), "count": trouble.len()})
 }
 
 /// `sample --kernel`: `{"available", "pcie", "groups", "lines", "previous", "alerts", "warnings", "errors"}`. With
@@ -409,6 +428,17 @@ pub fn kernel_report(clear: bool) -> Value {
     if state.get("boot").and_then(Value::as_str) != Some(boot.as_str()) {
         state = Map::new();
         state.insert("boot".into(), json!(boot));
+    }
+    // Groups keep the kind they were given when first seen: give them today's, after an update in the same boot.
+    if let Some(Value::Object(groups)) = state.get_mut("groups") {
+        for group in groups.values_mut() {
+            let message = get_str(group, "message").to_owned();
+            let (kind, severity) = classify(&message);
+            let place = area(get_str(group, "source"), &message, kind);
+            group["kind"] = json!(kind);
+            group["severity"] = json!(severity);
+            group["area"] = json!(place);
+        }
     }
     let available = which("journalctl").is_some();
     let fields = "--output-fields=MESSAGE,PRIORITY";
@@ -482,7 +512,13 @@ mod tests {
 
     #[test]
     fn kinds() {
-        assert_eq!(classify("pcieport 0005:00:00.0: AER: Correctable error message received from 0005:01:00.0"), ("pcie", "warn"));
+        assert_eq!(classify("pcieport 0005:00:00.0: AER: Correctable error message received from 0005:01:00.0"), ("pcie", "info"));
+        assert_eq!(classify("nvme 0005:01:00.0: PCIe Bus Error: severity=Correctable, type=Data Link Layer, (Transmitter ID)"), ("pcie", "info"));
+        // The A16's false "drive error", 2026-12-13: a correctable error's detail line, not a storage timeout.
+        assert_eq!(classify("nvme 0005:01:00.0:   [12] Timeout           | Transmitter | Data Link Layer"), ("pcie", "info"));
+        assert_eq!(classify("nvme 0005:01:00.0:   device [144d:a80c] error status/mask=00001000/0000c000"), ("pcie", "info"));
+        assert_eq!(classify("nvme 0005:01:00.0: PCIe Bus Error: severity=Uncorrected (Non-Fatal), type=Transaction Layer"), ("pcie", "bad"));
+        assert_eq!(classify("nvme nvme0: controller is down; will reset: CSTS=0xffffffff"), ("storage", "bad"));
         assert_eq!(classify("pcieport 0005:00:00.0: AER: Uncorrectable (Non-Fatal) error received"), ("pcie", "bad"));
         assert_eq!(classify("usb 1-1: device descriptor read/64, error -71"), ("usb", "warn"));
         assert_eq!(classify("nvme nvme0: I/O tag 12 (100c) QID 3 timeout, aborting"), ("storage", "bad"));
@@ -508,7 +544,12 @@ mod tests {
         let found = alerts(&state, &pcie, 3300.0, &HashSet::new());
         let texts: Vec<&str> = found.iter().map(|alert| alert["text"].as_str().unwrap()).collect();
         assert!(texts.iter().any(|text| text.starts_with("150 lines in 10 minutes: usb 1-1")), "{texts:?}");
-        assert!(texts.iter().any(|text| text.contains("2 correctable PCIe errors on 0005:00:00.0 (SSD)")), "{texts:?}");
+        assert!(found.iter().any(|alert| alert["severity"] == "info" && get_str(alert, "text").contains("2 correctable PCIe errors on 0005:00:00.0 (SSD)")), "{found:?}");
+        assert_eq!(summary(&found)["level"], json!("warn"), "the USB flood, not the PCIe information");
+        let many = vec![json!({"address": "0005:00:00.0", "label": "SSD", "correctable": 150, "nonfatal": 0, "fatal": 0})];
+        assert!(alerts(&state, &many, 3300.0, &HashSet::new()).iter().any(|alert| alert["severity"] == "warn" && get_str(alert, "text").contains("struggling")));
+        let few: Vec<Value> = found.iter().filter(|alert| alert["kind"] == "pcie").cloned().collect();
+        assert_eq!(summary(&few)["level"], json!(""), "a few correctable errors don't light the tray");
         assert!(!texts.iter().any(|text| text.contains("video-codec")), "start-up firmware noise isn't an alert: {texts:?}");
         // Cleared alerts stay hidden until there is more of them.
         let mut cleared = state.clone();

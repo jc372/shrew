@@ -82,5 +82,6 @@ and how many there are. The tray blinks and opens the Kernel page while `level` 
 `--kernel` (Kernel page) prints `alerts` as `[{"severity", "kind", "text", "key", "mark"}]`, worst first, and `level`.
 `"bad"` (red) is for what needs attention now: a crash report, uncorrectable PCIe or storage errors, a device that
 refused to suspend, one source with over 1,000 lines this boot still writing 100 in ten minutes, and an unclean end to
-the previous boot with trouble in its log (`previous.trouble`). `"warn"` (yellow) is for the rest that is unusual;
+the previous boot with trouble in its log (`previous.trouble`). `"warn"` (yellow) is for the rest that is unusual, including 100 or more correctable PCIe errors on one link this boot.
+`"info"` (grey) is for fewer correctable PCIe errors: the hardware resent the data itself; it is left out of `level`;
 errors also seen in an earlier boot are never "new". `--clear` hides today's alerts until there is more of them.
