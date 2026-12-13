@@ -25,6 +25,11 @@
     </screenshot>
   </screenshots>
   <releases>
+    <release version="0.2.2" date="2026-12-13">
+      <description>
+        <p>Correctable PCIe errors, which the hardware fixes by itself, no longer show as a failing drive: a few are shown in grey for information, with what they mean, and only 100 or more in one boot turn yellow. Alerts for PCIe errors now say what to do.</p>
+      </description>
+    </release>
     <release version="0.2.1" date="2026-12-13">
       <description>
         <p>Adds a Kernel page with alerts for message floods and failed suspends, shows how the last boot ended, and adds network adapter details and a hint when iw is missing.</p>

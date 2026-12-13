@@ -106,7 +106,7 @@ dependencies = [
 
 [[package]]
 name = "shrew-core"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "serde_json",
 ]
