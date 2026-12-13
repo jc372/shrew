@@ -285,7 +285,9 @@ pub fn drive_log() -> Value {
             ending.chars().skip(count.saturating_sub(12000)).collect()
         };
         // No lines from PID 1 means this user can't read the system journal, not a crash.
-        let clean = regex!(r"Stopped target|Reached target .*(Shutdown|Power|Reboot)|Journal stopped|System is (rebooting|powering)|Unmounted |Deactivating swap");
+        // Not every "Stopped target": resuming from suspend logs "Stopped target Sleep.", which hid every crash on a
+        // laptop that had ever suspended.
+        let clean = regex!(r"Stopped target (Graphical Interface|Multi-User System|Basic System)|Reached target .*(Shutdown|Power|Reboot)|Journal stopped|System is (rebooting|powering)|Unmounted |Deactivating swap");
         if !ending.is_empty() && !clean.is_match(&tail) {
             events.push(json!({"kind": "crash", "time": boot["last_entry"].as_f64().unwrap_or(0.0) / 1e6, "text": ""}));
         }

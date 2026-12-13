@@ -18,6 +18,8 @@ PlasmoidItem {
     property bool exited: false
     readonly property string runningCheck: "shrew --running && echo running"
     readonly property bool hot: (reading.alerts || []).length > 0
+    // A red alert in the kernel log (a flood, a failed suspend, a crash before this boot): Shrew's Kernel page has it.
+    readonly property bool kernelBad: (reading.kernel || {}).level === "bad"
     // On the desktop (not in a panel or the tray) the widget shows readings itself.
     readonly property bool onDesktop: Plasmoid.formFactor === PlasmaCore.Types.Planar
     // The desktop widget's last 60 readings per key, and the rates from the last two readings' counters.
@@ -55,8 +57,8 @@ PlasmoidItem {
     Component.onCompleted: if (!onDesktop) Plasmoid.removeInternalAction("configure")
     preferredRepresentation: onDesktop ? fullRepresentation : compactRepresentation
     Plasmoid.status: exited && !onDesktop ? PlasmaCore.Types.HiddenStatus
-        : hot ? PlasmaCore.Types.NeedsAttentionStatus : PlasmaCore.Types.ActiveStatus
-    toolTipMainText: hot ? qsTr("Shrew · High temperature") : qsTr("Shrew")
+        : hot || kernelBad ? PlasmaCore.Types.NeedsAttentionStatus : PlasmaCore.Types.ActiveStatus
+    toolTipMainText: kernelBad ? qsTr("Shrew · Kernel trouble") : hot ? qsTr("Shrew · High temperature") : qsTr("Shrew")
     toolTipSubText: {
         if (reading.memory === undefined)
             return qsTr("Waiting for system readings")
@@ -72,6 +74,8 @@ PlasmoidItem {
         const sensor = (reading.alerts || [])[0] || (reading.temperatures || [])[0]
         if (sensor && (hot || !gpu || sensor.name !== "GPU" || sensor.value !== gpu.temp))
             lines.push(qsTr("%1 · %2").arg(temperature(sensor.value)).arg(sensor.name))
+        if (kernelBad)
+            lines.unshift((reading.kernel.text || "") + "\n")
         if (reading.stale)
             lines.push(qsTr("Readings may be stale"))
         return lines.join("\n")
@@ -194,14 +198,23 @@ PlasmoidItem {
     compactRepresentation: MouseArea {
         Layout.minimumWidth: Kirigami.Units.iconSizes.smallMedium
         Layout.minimumHeight: Kirigami.Units.iconSizes.smallMedium
-        Accessible.name: qsTr("Open Shrew")
-        onClicked: root.openDashboard()
+        Accessible.name: root.kernelBad ? qsTr("Open Shrew's Kernel page: kernel trouble") : qsTr("Open Shrew")
+        onClicked: root.openDashboard(root.kernelBad ? "kernel" : "")
 
         ShrewIcon {
+            id: trayIcon
             anchors.fill: parent
             cpu: root.reading.cpu == null ? -1 : root.reading.cpu / 100
             memory: root.reading.memory == null ? -1 : root.reading.memory / 100
-            hot: root.hot
+            hot: root.hot || root.kernelBad
+            // Kernel trouble blinks the icon, as the Kernel entry in the window does.
+            SequentialAnimation on opacity {
+                running: root.kernelBad
+                loops: Animation.Infinite
+                onStopped: trayIcon.opacity = 1
+                NumberAnimation { to: 0.25; duration: 600 }
+                NumberAnimation { to: 1; duration: 600 }
+            }
             ink: Kirigami.Theme.textColor
             alert: Kirigami.Theme.negativeTextColor
         }

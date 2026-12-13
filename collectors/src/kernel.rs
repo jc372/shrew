@@ -5,6 +5,7 @@
 use crate::history::folders;
 use crate::util::*;
 use serde_json::{json, Map, Value};
+use std::collections::HashSet;
 use std::fs;
 use std::path::Path;
 
@@ -13,7 +14,11 @@ const RECENT: f64 = 30.0 * 60.0;
 /// Lines from one source within FLOOD_WINDOW that count as a flood.
 const FLOOD_LINES: usize = 100;
 const FLOOD_WINDOW: f64 = 10.0 * 60.0;
-/// Errors first seen after this much uptime are new trouble, not start-up noise.
+/// A source with this many lines this boot that is still flooding is a red alert, not a yellow one.
+const BIG_FLOOD: i64 = 1000;
+/// Error kinds remembered from earlier boots, so only ones never seen before count as new.
+const KNOWN_LIMIT: usize = 2000;
+/// Errors first seen this long after the boot's first kernel line are new trouble, not start-up noise.
 const SETTLED: f64 = 5.0 * 60.0;
 const KEPT_LINES: usize = 40;
 const KEPT_GROUPS: usize = 200;
@@ -30,6 +35,15 @@ pub fn classify(message: &str) -> (&'static str, &'static str) {
         ("pcie", if regex!(r"(?i)uncorrect|fatal").is_match(message) { "bad" } else { "warn" })
     } else if regex!(r"(?i)nvme\S* .*(timeout|reset|abort)|I/O error|blk_update_request|EXT4-fs error|BTRFS (error|critical)").is_match(message) {
         ("storage", "bad")
+    } else if regex!(r"(?i)PM: Some devices failed to (suspend|resume)").is_match(message) {
+        // Also printed for an ordinary wake-up during suspend, so only a warning on its own.
+        ("power", "warn")
+    } else if regex!(r"(?i)\bPM: .*(failed to (suspend|resume|freeze)|dpm_run_callback\(\).*returns -\d+)|PM: Device .* failed to (suspend|resume)").is_match(message) {
+        // A device refused to suspend: the computer stays awake, retrying, and can hang (A16, 2026-12-11 and 12).
+        ("power", "bad")
+    } else if regex!(r"(?i)\bi2c\b.*(timeout|timed out)|GPI transfer failed|dma-controller.*timeout|failed to read EC|\bEC\b.*(timeout|timed out)").is_match(message) {
+        // A stuck bus to the embedded controller (battery, keyboard, power events) on the A16 preceded both crashes.
+        ("bus", "warn")
     } else if regex!(r"(?i)\busb .*(error -71|error -110|unable to enumerate|device descriptor read|not accepting address)").is_match(message) {
         ("usb", "warn")
     } else if regex!(r"(?i)critical temperature|thermal.*(shutdown|critical)|temperature above threshold").is_match(message) {
@@ -65,6 +79,7 @@ pub fn area(source: &str, message: &str, kind: &str) -> &'static str {
         "usb" => return "USB",
         "thermal" => return "Heat",
         "memory" => return "Memory",
+        "power" => return "Power",
         _ => {}
     }
     if matches(regex!(r"(?i)^(snd|alsa|asoc|wsa|wcd|q6apm|q6prm|q6asm|apr\b|soundwire|sdw|hdmi-audio|audio|lpass)")) {
@@ -162,7 +177,7 @@ pub fn absorb(state: &mut Map<String, Value>, lines: &str, now: f64) {
         let from = source(&message);
         let key = format!("{from}\u{1}{}", pattern(&message));
         let group = groups.entry(key).or_insert_with(|| json!({
-            "source": from, "kind": kind, "severity": severity, "priority": priority, "count": 0, "first": at, "times": [],
+            "source": from, "kind": kind, "severity": severity, "priority": priority, "count": 0, "first": at, "since": clock, "times": [],
             "area": area(&from, &message, kind),
         }));
         let group = group.as_object_mut().unwrap();
@@ -196,8 +211,12 @@ pub fn absorb(state: &mut Map<String, Value>, lines: &str, now: f64) {
     state.insert("lines".into(), Value::Array(recent));
 }
 
-/// Alerts from the groups and PCIe counters: `[{"severity", "kind", "text"}]`, worst first.
-pub fn alerts(state: &Map<String, Value>, pcie: &[Value], now: f64) -> Vec<Value> {
+/// Alerts from the groups and PCIe counters: `[{"severity", "kind", "text"}]`, worst first. "bad" (red) is for what
+/// needs attention now: a crash report, uncorrectable PCIe errors, storage errors, a failed suspend, a source flooding
+/// the log with thousands of lines, an unclean end to the previous boot with trouble before it. "warn" (yellow) is for
+/// the rest that is unusual. `earlier` holds the groups seen in earlier boots: those never count as new errors.
+pub fn alerts(state: &Map<String, Value>, pcie: &[Value], now: f64, earlier: &HashSet<String>) -> Vec<Value> {
+    let start = state.get("start").and_then(Value::as_f64).unwrap_or(0.0);
     let mut found: Vec<Value> = Vec::new();
     // Each alert has a key and a mark that grows when there is more of it, so a cleared alert comes back only for
     // something new: a later line, more PCIe errors.
@@ -220,7 +239,8 @@ pub fn alerts(state: &Map<String, Value>, pcie: &[Value], now: f64) -> Vec<Value
         let last = group["last"].as_f64().unwrap_or(0.0);
         let first = group["first"].as_f64().unwrap_or(0.0);
         let count = group["count"].as_i64().unwrap_or(0);
-        let summary = format!("{}: {}", get_str(group, "source"), get_str(group, "message"));
+        // The message already starts with its source.
+        let summary = get_str(group, "message").to_owned();
         let flood = group["times"].as_array().map_or(0, Vec::len);
         let mut add = |severity: &str, kind: &str, text: String| add(severity, kind, text, key, last);
         if kind == "crash" && severity == "bad" {
@@ -229,17 +249,27 @@ pub fn alerts(state: &Map<String, Value>, pcie: &[Value], now: f64) -> Vec<Value
             add("warn", kind, if count > 1 { format!("{count}× {}", get_str(group, "message")) } else { get_str(group, "message").to_owned() });
         } else if kind == "pcie" && severity == "bad" {
             add("bad", kind, summary);
+        } else if count >= BIG_FLOOD && flood >= FLOOD_LINES {
+            add("bad", kind, format!("Flooding the log: {count} lines this boot, {flood} in the last 10 minutes: {summary}"));
+        } else if kind == "power" && severity == "bad" {
+            // Stays for the whole boot: once a device refuses to suspend it usually keeps refusing.
+            add("bad", kind, format!("Suspend failed{}: {summary}", if count > 1 { format!(" {count} times") } else { String::new() }));
         } else if flood >= FLOOD_LINES {
             add("warn", kind, format!("{flood} lines in 10 minutes: {summary}"));
         } else if severity != "info" && now - last < RECENT {
             add(severity, kind, if count > 1 { format!("{count}× {summary}") } else { summary });
-        } else if group["priority"].as_i64().unwrap_or(7) <= 3 && first > SETTLED && now - last < RECENT {
+        } else if group["priority"].as_i64().unwrap_or(7) <= 3 && first - start > SETTLED && now - last < RECENT && !earlier.contains(key) {
             add("warn", kind, format!("New error: {summary}"));
         }
     }
     if let Some(previous) = state.get("previous").and_then(Value::as_object) {
-        if previous.get("clean") == Some(&json!(false)) && now < RECENT {
-            add("warn", "boot", "The previous boot ended without a clean shutdown (a freeze, crash or power loss)".into(), "boot", 1.0);
+        if previous.get("clean") == Some(&json!(false)) {
+            let trouble = previous.get("trouble").and_then(Value::as_array).cloned().unwrap_or_default();
+            let text = "The previous boot ended without a clean shutdown (a freeze, crash or power loss)";
+            match trouble.first() {
+                Some(worst) => add("bad", "boot", format!("{text}. Before it ended: {}× {}", worst["count"], get_str(worst, "message")), "boot", 1.0),
+                None => add("warn", "boot", text.into(), "boot", 1.0),
+            }
         }
     }
     if let Some(cleared) = state.get("cleared").and_then(Value::as_object) {
@@ -288,12 +318,91 @@ pub fn previous_boot(tail: &str) -> Value {
     if last.is_null() { Value::Null } else { json!({"clean": clean, "ended": last}) }
 }
 
+/// What was going wrong before a boot ended: its kernel warnings and errors (journalctl -o json lines), grouped, with
+/// the floods and serious kinds first. `[{"source", "message", "count", "since", "last"}]`, at most three.
+pub fn trouble_before(lines: &str) -> Vec<Value> {
+    let mut state = Map::new();
+    let end = lines.lines().filter_map(|line| serde_json::from_str::<Value>(line).ok())
+        .map(|entry| number_field(&entry, "__MONOTONIC_TIMESTAMP") / 1e6).fold(0.0, f64::max);
+    absorb(&mut state, lines, end);
+    let mut found: Vec<Value> = state.get("groups").and_then(Value::as_object).into_iter().flatten()
+        .map(|(_, group)| group)
+        .filter(|group| group["count"].as_i64().unwrap_or(0) >= FLOOD_LINES as i64 || group["severity"] == "bad")
+        .map(|group| json!({"source": group["source"], "message": group["message"], "count": group["count"],
+                            "since": group["since"], "last": group["clock"]}))
+        .collect();
+    // Serious kinds (a failed suspend, a crash report) explain more than the busiest line, so they come first.
+    let serious = |group: &Value| classify(get_str(group, "message")).1 == "bad";
+    found.sort_by_key(|group| (!serious(group), std::cmp::Reverse(group["count"].as_i64().unwrap_or(0))));
+    found.truncate(3);
+    found
+}
+
+/// Error kinds seen in earlier boots, from the saved list, and the list with this boot's kinds added.
+fn known_kinds(path: &Path, boot: &str, groups: Option<&Map<String, Value>>) -> HashSet<String> {
+    let mut known: Map<String, Value> = fs::read(path).ok().and_then(|text| serde_json::from_slice(&text).ok()).unwrap_or_default();
+    let earlier: HashSet<String> = known.iter().filter(|(_, seen)| seen[0].as_str() != Some(boot)).map(|(key, _)| key.clone()).collect();
+    let mut changed = false;
+    for (key, group) in groups.into_iter().flatten() {
+        if group["priority"].as_i64().unwrap_or(7) <= 4 && !known.contains_key(key) {
+            known.insert(key.clone(), json!([boot, group["clock"]]));
+            changed = true;
+        }
+    }
+    if changed {
+        if known.len() > KNOWN_LIMIT {
+            let mut oldest: Vec<(String, f64)> = known.iter().map(|(key, seen)| (key.clone(), seen[1].as_f64().unwrap_or(0.0))).collect();
+            oldest.sort_by(|a, b| a.1.partial_cmp(&b.1).unwrap_or(std::cmp::Ordering::Equal));
+            for (key, _) in oldest.iter().take(known.len() - KNOWN_LIMIT) {
+                known.remove(key);
+            }
+        }
+        save(path, &Value::Object(known));
+    }
+    earlier
+}
+
+/// Writes through a temporary file, so the window and the tray never read half a file.
+fn save(path: &Path, value: &Value) {
+    if let Some(parent) = path.parent() {
+        let _ = fs::create_dir_all(parent);
+    }
+    let temporary = path.with_extension(format!("tmp{}", std::process::id()));
+    if fs::write(&temporary, value.to_string()).is_ok() && fs::rename(&temporary, path).is_err() {
+        let _ = fs::remove_file(&temporary);
+    }
+}
+
+/// For the tray: `{"level": "bad" | "warn" | "", "text"}` from the newest Kernel reading, read again from the journal
+/// when that is over a minute old (the window takes one every 30 s while it is open).
+pub fn trouble() -> Value {
+    let (runtime, _) = folders();
+    let path = runtime.join("kernel-log.json");
+    let fresh = fs::metadata(&path).and_then(|data| data.modified()).ok()
+        .and_then(|time| time.elapsed().ok()).is_some_and(|age| age.as_secs() < 60);
+    let state: Value = if fresh {
+        fs::read(&path).ok().and_then(|text| serde_json::from_slice(&text).ok()).unwrap_or(Value::Null)
+    } else {
+        Value::Null
+    };
+    if state.get("summary").is_some() && state.get("boot").and_then(Value::as_str) == Some(read("/proc/sys/kernel/random/boot_id").as_str()) {
+        return state["summary"].clone();
+    }
+    let report = kernel_report(false);
+    summary(report["alerts"].as_array().map_or(&[][..], Vec::as_slice))
+}
+
+fn summary(alerts: &[Value]) -> Value {
+    let level = if alerts.iter().any(|alert| alert["severity"] == "bad") { "bad" } else if alerts.is_empty() { "" } else { "warn" };
+    json!({"level": level, "text": alerts.first().map_or("", |alert| get_str(alert, "text")), "count": alerts.len()})
+}
+
 /// `sample --kernel`: `{"available", "pcie", "groups", "lines", "previous", "alerts", "warnings", "errors"}`. With
 /// `clear`, today's alerts are marked as seen: they stay hidden until there is more of them, or the next boot.
 pub fn kernel_report(clear: bool) -> Value {
     let now = number(read("/proc/uptime").split_whitespace().next().unwrap_or("")).unwrap_or(0.0);
     let pcie = pcie_errors(&sys());
-    let (runtime, _) = folders();
+    let (runtime, saved) = folders();
     let path = runtime.join("kernel-log.json");
     let boot = read("/proc/sys/kernel/random/boot_id");
     let mut state: Map<String, Value> = fs::read(&path).ok().and_then(|text| serde_json::from_slice(&text).ok()).unwrap_or_default();
@@ -302,8 +411,16 @@ pub fn kernel_report(clear: bool) -> Value {
         state.insert("boot".into(), json!(boot));
     }
     let available = which("journalctl").is_some();
+    let fields = "--output-fields=MESSAGE,PRIORITY";
     if available {
-        let mut arguments = vec!["-k", "-b", "-p", "warning", "-o", "json", "-q", "--no-pager", "-n", READ_LIMIT];
+        // Uptime can't place start-up: on some machines (the A16 after a crash) the clock doesn't restart at zero.
+        // The boot's first kernel line can.
+        if !state.contains_key("start") {
+            let first = command_line("journalctl", &["-k", "-b", "-o", "json", "-q", "--no-pager", "-n", "+1", fields]);
+            let start = serde_json::from_str::<Value>(&first).map_or(0.0, |entry| number_field(&entry, "__MONOTONIC_TIMESTAMP") / 1e6);
+            state.insert("start".into(), json!(start));
+        }
+        let mut arguments = vec!["-k", "-b", "-p", "warning", "-o", "json", "-q", "--no-pager", "-n", READ_LIMIT, fields];
         let cursor = state.get("cursor").and_then(Value::as_str).map(|cursor| format!("--after-cursor={cursor}"));
         if let Some(cursor) = &cursor {
             arguments.push(cursor);
@@ -311,21 +428,29 @@ pub fn kernel_report(clear: bool) -> Value {
         let lines = command_line("journalctl", &arguments);
         absorb(&mut state, &lines, now);
         if !state.contains_key("previous") {
-            state.insert("previous".into(), previous_boot(&command_line("journalctl", &["-b", "-1", "-n", "60", "-o", "json", "-q", "--no-pager"])));
+            let mut previous = previous_boot(&command_line("journalctl", &["-b", "-1", "-n", "60", "-o", "json", "-q", "--no-pager"]));
+            // Once a boot: what the previous boot's kernel log was full of before it stopped without a shutdown.
+            if previous.get("clean") == Some(&json!(false)) {
+                let before = run("journalctl", &["-k", "-b", "-1", "-p", "warning", "-o", "json", "-q", "--no-pager", "-n", READ_LIMIT, fields], 5.0)
+                    .map(|(_, output)| output).unwrap_or_default();
+                previous["trouble"] = json!(trouble_before(&before));
+                // Only the newest lines were read: counts and start times are a lower bound.
+                previous["partial"] = json!(before.lines().count() >= READ_LIMIT.parse().unwrap_or(usize::MAX));
+            }
+            state.insert("previous".into(), previous);
         }
     }
+    let earlier = known_kinds(&saved.join("kernel-known.json"), &boot, state.get("groups").and_then(Value::as_object));
     if clear {
         let mut cleared = state.get("cleared").and_then(Value::as_object).cloned().unwrap_or_default();
-        for alert in alerts(&state, &pcie, now) {
+        for alert in alerts(&state, &pcie, now, &earlier) {
             cleared.insert(get_str(&alert, "key").to_owned(), alert["mark"].clone());
         }
         state.insert("cleared".into(), Value::Object(cleared));
     }
-    if let Some(parent) = path.parent() {
-        let _ = fs::create_dir_all(parent);
-    }
-    let _ = fs::write(&path, Value::Object(state.clone()).to_string());
-    let alerts = alerts(&state, &pcie, now);
+    let alerts = alerts(&state, &pcie, now, &earlier);
+    state.insert("summary".into(), summary(&alerts));
+    save(&path, &Value::Object(state.clone()));
     let groups: Vec<Value> = state.get("groups").and_then(Value::as_object).map(|groups| {
         let mut list: Vec<Value> = groups.values().cloned().map(|mut group| {
             let flood = group["times"].as_array().map_or(0, Vec::len);
@@ -342,7 +467,7 @@ pub fn kernel_report(clear: bool) -> Value {
     json!({
         "available": available, "uptime": now, "pcie": pcie, "groups": groups,
         "lines": state.get("lines").cloned().unwrap_or(json!([])), "previous": state.get("previous").cloned().unwrap_or(Value::Null),
-        "alerts": alerts, "errors": count(3), "warnings": count(4) - count(3),
+        "alerts": alerts, "level": state["summary"]["level"], "errors": count(3), "warnings": count(4) - count(3),
     })
 }
 
@@ -380,7 +505,7 @@ mod tests {
         assert_eq!(state["groups"].as_object().unwrap().len(), 3);
         assert_eq!(state["lines"].as_array().unwrap().len(), KEPT_LINES);
         let pcie = vec![json!({"address": "0005:00:00.0", "label": "SSD", "correctable": 2, "nonfatal": 0, "fatal": 0})];
-        let found = alerts(&state, &pcie, 3300.0);
+        let found = alerts(&state, &pcie, 3300.0, &HashSet::new());
         let texts: Vec<&str> = found.iter().map(|alert| alert["text"].as_str().unwrap()).collect();
         assert!(texts.iter().any(|text| text.starts_with("150 lines in 10 minutes: usb 1-1")), "{texts:?}");
         assert!(texts.iter().any(|text| text.contains("2 correctable PCIe errors on 0005:00:00.0 (SSD)")), "{texts:?}");
@@ -388,12 +513,12 @@ mod tests {
         // Cleared alerts stay hidden until there is more of them.
         let mut cleared = state.clone();
         cleared.insert("cleared".into(), Value::Object(found.iter().map(|alert| (get_str(alert, "key").to_owned(), alert["mark"].clone())).collect()));
-        assert!(alerts(&cleared, &pcie, 3300.0).is_empty());
+        assert!(alerts(&cleared, &pcie, 3300.0, &HashSet::new()).is_empty());
         let more = vec![json!({"address": "0005:00:00.0", "label": "SSD", "correctable": 3, "nonfatal": 0, "fatal": 0})];
-        assert_eq!(alerts(&cleared, &more, 3300.0).len(), 1);
+        assert_eq!(alerts(&cleared, &more, 3300.0, &HashSet::new()).len(), 1);
         // An hour later the flood has passed and only the counters remain.
         absorb(&mut state, "", 7000.0);
-        let later = alerts(&state, &pcie, 7000.0);
+        let later = alerts(&state, &pcie, 7000.0, &HashSet::new());
         assert_eq!(later.len(), 1, "{later:?}");
     }
 
@@ -435,5 +560,92 @@ mod tests {
         let frozen = [json!({"__REALTIME_TIMESTAMP": "1797000000000000", "MESSAGE": "wlan0: something ordinary"}).to_string()].join("\n");
         assert_eq!(previous_boot(&frozen)["clean"], json!(false));
         assert_eq!(previous_boot(""), Value::Null);
+    }
+
+    // The A16, 2026-12-12: the bus to the embedded controller stuck at 13:53 and flooded the log for hours; at 22:20
+    // the EC refused to suspend, suspend retried in a loop, and the laptop hung.
+    const STUCK: &str = "geni_i2c a84000.i2c: GPI transfer failed: -5";
+    const REFUSED: &str = "asus-glymur-ec 9-0076: PM: dpm_run_callback(): asus_glymur_ec_suspend [asus_glymur_ec] returns -5";
+
+    #[test]
+    fn suspend_and_bus_kinds() {
+        assert_eq!(classify(REFUSED), ("power", "bad"));
+        assert_eq!(classify("asus-glymur-ec 9-0076: PM: failed to suspend async: error -5"), ("power", "bad"));
+        assert_eq!(classify("PM: Some devices failed to suspend, or early wake event detected"), ("power", "warn"));
+        assert_eq!(classify("geni_i2c a84000.i2c: geni_i2c_gpi_xfer:I2C timeout"), ("bus", "warn"));
+        assert_eq!(classify(STUCK), ("bus", "warn"));
+        assert_eq!(area(&source(REFUSED), REFUSED, "power"), "Power");
+    }
+
+    #[test]
+    fn red_alerts() {
+        let none = HashSet::new();
+        // A hundred lines in ten minutes is yellow; past a thousand this boot, still going, it is red.
+        let mut state = Map::new();
+        let lines: Vec<String> = (0..300).map(|index| entry(1000.0 + index as f64, 3, STUCK)).collect();
+        absorb(&mut state, &lines.join("\n"), 1300.0);
+        let found = alerts(&state, &[], 1300.0, &none);
+        assert_eq!((found[0]["severity"].as_str(), found.len()), (Some("warn"), 1), "{found:?}");
+        let more: Vec<String> = (0..900).map(|index| entry(1300.0 + index as f64 / 3.0, 3, STUCK)).collect();
+        absorb(&mut state, &more.join("\n"), 1600.0);
+        let found = alerts(&state, &[], 1600.0, &none);
+        assert_eq!(found[0]["severity"], json!("bad"), "{found:?}");
+        assert!(found[0]["text"].as_str().unwrap().starts_with("Flooding the log: 1200 lines this boot"), "{found:?}");
+        // A device that refuses to suspend is red at once, and stays red after the half hour other warnings last.
+        let mut state = Map::new();
+        absorb(&mut state, &entry(5000.0, 3, REFUSED), 5000.0);
+        let found = alerts(&state, &[], 9000.0, &none);
+        assert_eq!((found[0]["severity"].as_str(), found[0]["kind"].as_str()), (Some("bad"), Some("power")), "{found:?}");
+    }
+
+    #[test]
+    fn new_errors() {
+        let message = "qcom-iris aa00000.video-codec: core init failed";
+        // Start-up is measured from the boot's first kernel line, not from zero: after a crash the A16's clock
+        // started at 27551 s, which made every start-up error look new.
+        let mut state = Map::new();
+        state.insert("start".into(), json!(27551.0));
+        absorb(&mut state, &entry(27560.0, 3, message), 27600.0);
+        assert!(alerts(&state, &[], 27600.0, &HashSet::new()).is_empty());
+        // Late in the boot it is new, unless an earlier boot had it too.
+        let mut state = Map::new();
+        state.insert("start".into(), json!(27551.0));
+        absorb(&mut state, &entry(30000.0, 3, message), 30010.0);
+        assert_eq!(alerts(&state, &[], 30010.0, &HashSet::new()).len(), 1);
+        let key = state["groups"].as_object().unwrap().keys().next().unwrap().clone();
+        assert!(alerts(&state, &[], 30010.0, &HashSet::from([key])).is_empty());
+    }
+
+    #[test]
+    fn known_across_boots() {
+        let folder = std::env::temp_dir().join(format!("shrew-kernel-known-{}", std::process::id()));
+        let path = folder.join("kernel-known.json");
+        let mut state = Map::new();
+        absorb(&mut state, &entry(10.0, 3, STUCK), 10.0);
+        let groups = state["groups"].as_object().unwrap();
+        assert!(known_kinds(&path, "first", Some(groups)).is_empty());
+        assert!(known_kinds(&path, "first", Some(groups)).is_empty(), "this boot's own errors aren't from an earlier boot");
+        assert_eq!(known_kinds(&path, "second", None).len(), 1);
+        fs::remove_dir_all(folder).unwrap();
+    }
+
+    #[test]
+    fn before_an_unclean_end() {
+        let mut lines: Vec<String> = (0..500).map(|index| entry(100.0 + index as f64, 3, STUCK)).collect();
+        lines.push(entry(700.0, 3, REFUSED));
+        lines.push(entry(701.0, 4, "Bluetooth: hci0: unexpected event for opcode 0xfc48"));
+        let trouble = trouble_before(&lines.join("\n"));
+        assert_eq!(trouble.len(), 2, "{trouble:?}");
+        assert_eq!((trouble[0]["count"].as_i64(), trouble[0]["message"].as_str()), (Some(1), Some(REFUSED)), "a failed suspend first");
+        assert_eq!((trouble[1]["count"].as_i64(), trouble[1]["source"].as_str()), (Some(500), Some("geni_i2c a84000.i2c")));
+        let trouble: Vec<Value> = trouble.into_iter().rev().collect();
+        let mut state = Map::new();
+        state.insert("previous".into(), json!({"clean": false, "ended": 1.0, "trouble": trouble}));
+        let found = alerts(&state, &[], 10.0, &HashSet::new());
+        assert_eq!(found[0]["severity"], json!("bad"));
+        assert!(found[0]["text"].as_str().unwrap().contains("Before it ended: 500× geni_i2c a84000.i2c: GPI transfer failed"), "{found:?}");
+        // An unclean end with nothing in the log before it (a battery running out, say) stays yellow.
+        state.insert("previous".into(), json!({"clean": false, "ended": 1.0, "trouble": []}));
+        assert_eq!(alerts(&state, &[], 10.0, &HashSet::new())[0]["severity"], json!("warn"));
     }
 }

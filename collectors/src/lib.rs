@@ -49,5 +49,7 @@ pub fn panel() -> Value {
         "alerts": shown("temperatureAlerts"), "temperatures": shown("temperatures"),
         "time": data["time"], "received": sum("net", 0, &all), "sent": sum("net", 1, &all),
         "read": sum("disks", 0, &on_disk), "written": sum("disks", 1, &on_disk), "battery": battery,
+        // Kernel trouble, so the tray can raise the alarm while the window is closed.
+        "kernel": kernel::trouble(),
     })
 }

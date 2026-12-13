@@ -76,3 +76,11 @@ See `collectors/src/slow.rs`.
 `time` (seconds, as a sample's), `received` and `sent` (bytes over every interface since boot), `read` and `written`
 (bytes on physical disks since boot), and `battery` (`percentage`, `state`, `watts`, `seconds`, or `null` without a
 laptop battery). The desktop widget turns two readings' counters into rates; any of them may be `null`.
+It also prints `kernel`: `{"level", "text", "count"}`, the worst `--kernel` alert (`"bad"`, `"warn"` or `""`), its text,
+and how many there are. The tray blinks and opens the Kernel page while `level` is `"bad"`.
+
+`--kernel` (Kernel page) prints `alerts` as `[{"severity", "kind", "text", "key", "mark"}]`, worst first, and `level`.
+`"bad"` (red) is for what needs attention now: a crash report, uncorrectable PCIe or storage errors, a device that
+refused to suspend, one source with over 1,000 lines this boot still writing 100 in ten minutes, and an unclean end to
+the previous boot with trouble in its log (`previous.trouble`). `"warn"` (yellow) is for the rest that is unusual;
+errors also seen in an earlier boot are never "new". `--clear` hides today's alerts until there is more of them.
