@@ -50,25 +50,25 @@ The [main release build](https://github.com/jc372/shrew/actions/runs/49356075028
 
 These are medians from three Shrew 0.2.2 runs on the Intel CachyOS system above, with a two-second sampling interval and Qt running offscreen with software rendering.
 
-| Open page | Window CPU | Collector CPU | Combined CPU | Share of whole machine (18 CPUs) | Window RSS |
+| Open page | Window<br>(% of one core) | Collectors<br>(% of one core) | Total<br>(% of one core) | Total<br>(% of whole 18-core CPU) | Window memory (RSS) |
 | --- | ---: | ---: | ---: | ---: | ---: |
 | Overview | 4.00% | 0.53% | 4.53% | 0.25% | 101.4 MiB |
 | Processes | 1.60% | 0.77% | 2.37% | 0.13% | 112.5 MiB |
 
-CPU percentages are shares of **one logical CPU**, the same scale `top` uses, where 100% is one CPU fully busy. Divide by the number of logical CPUs for the share of the whole machine. RSS includes shared resident pages and measures the window process. Hardware acceleration, the desktop compositor, sampling frequency and the number of processes can change these results. See the [benchmark method and detailed results](PERFORMANCE.md).
+**How to read the CPU columns:** "% of one core" is the scale `top` and `htop` use, where 100% means one CPU core fully busy. Opening Overview costs 4.53% of one core, which is 0.25% of this 18-core CPU as a whole (the scale most desktop system monitors show). This CPU has no hyperthreading, so each core is one logical CPU. RSS includes shared resident pages and measures the window process. Hardware acceleration, the desktop compositor, sampling frequency and the number of processes can change these results. See the [benchmark method and detailed results](PERFORMANCE.md).
 
 ### ASUS Zenbook A16, December 11
 
 These measurements are from an earlier development build on the Snapdragon A16 with Adreno X2-90 graphics. The machine, build and rendering conditions differed from the Intel test above. Memory is shown in the original reported units.
 
-| Overview renderer | CPU (% of one logical core) | Reported memory |
+| Overview renderer | CPU (% of one core) | Reported memory |
 | --- | ---: | ---: |
 | Vulkan | 6.2% | 149 MB |
 | OpenGL | 7.3% | 181 MB |
 
 Separate measurements from the same day show the cost of animating the Night Drive scene on Overview at 1100 × 800. [Development measurements](STATE.md#in-flight)
 
-| Overview renderer | Moving (% of one logical core) | Still (% of one logical core) |
+| Overview renderer | Moving (% of one core) | Still (% of one core) |
 | --- | ---: | ---: |
 | Vulkan | 7.3% | 1.9% |
 | OpenGL | 10.6% | 2.2% |
