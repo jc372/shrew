@@ -36,10 +36,15 @@ jobs:
           gpg --verify "$RUNNER_TEMP/alarm-rootfs.tar.gz.sig" "$RUNNER_TEMP/alarm-rootfs.tar.gz"
           sudo mkdir -p /opt/alarm
           sudo bsdtar -xpf "$RUNNER_TEMP/alarm-rootfs.tar.gz" -C /opt/alarm
-          sudo cp -Lf /etc/resolv.conf /opt/alarm/etc/resolv.conf
+          sudo rm -f /opt/alarm/etc/resolv.conf
+          sudo install -m 644 /etc/resolv.conf /opt/alarm/etc/resolv.conf
           sudo mount --rbind /dev /opt/alarm/dev
           sudo mount -t proc proc /opt/alarm/proc
           sudo mount -t sysfs sysfs /opt/alarm/sys
+          getent hosts mirror.archlinuxarm.org >/dev/null
+          echo "Runner DNS lookup succeeded"
+          sudo chroot /opt/alarm /usr/bin/getent hosts mirror.archlinuxarm.org >/dev/null
+          echo "Arch ARM chroot DNS lookup succeeded"
 
       - name: Build and test the aarch64 Arch package
         run: |
