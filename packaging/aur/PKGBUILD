@@ -15,7 +15,7 @@ optdepends=('qt6-wayland: Wayland support'
             'iputils: ping'
             'iw: Wi-Fi signal')
 source=("$pkgname-$pkgver.tar.gz::$url/archive/refs/tags/v$pkgver.tar.gz")
-sha256sums=('bb493d2ac398584c0cf996381aa9541b28461b67b256cdae74d551bd16665be5')
+sha256sums=('e17b685ffcca24ee973fb5a2cd8b2da27f8f631aee2c0c9ec813880b58ec2451')
 
 prepare() {
     cargo fetch --locked --manifest-path "$pkgname-$pkgver/core/Cargo.toml"
