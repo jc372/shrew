@@ -19,6 +19,8 @@ jobs:
 
       - name: Install host tools
         run: |
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/lib/android /usr/local/share/chromium
+          sudo apt-get clean
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends curl gnupg libarchive-tools
 
@@ -51,6 +53,8 @@ jobs:
           sudo chroot /opt/alarm /usr/bin/bash -euxo pipefail -c '
             pacman-key --init
             pacman-key --populate archlinuxarm
+            sed -i "/^\\[options\\]/a DownloadUser = root" /etc/pacman.conf
+            pacman -Rdd --noconfirm $(pacman -Qq | grep -E "^linux-(aarch64|firmware)")
             pacman -Syu --noconfirm
             pacman -S --needed --noconfirm base-devel cmake qt6-base qt6-declarative qt6-svg rust \
               appstream desktop-file-utils ttf-dejavu
