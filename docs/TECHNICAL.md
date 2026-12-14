@@ -50,12 +50,12 @@ The [main release build](https://github.com/jc372/shrew/actions/runs/49356075028
 
 These are medians from three Shrew 0.2.2 runs on the Intel CachyOS system above, with a two-second sampling interval and Qt running offscreen with software rendering.
 
-| Open page | Window CPU | Collector CPU | Combined CPU | Window RSS |
-| --- | ---: | ---: | ---: | ---: |
-| Overview | 4.00% | 0.53% | 4.53% | 101.4 MiB |
-| Processes | 1.60% | 0.77% | 2.37% | 112.5 MiB |
+| Open page | Window CPU | Collector CPU | Combined CPU | Share of whole machine (18 CPUs) | Window RSS |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Overview | 4.00% | 0.53% | 4.53% | 0.25% | 101.4 MiB |
+| Processes | 1.60% | 0.77% | 2.37% | 0.13% | 112.5 MiB |
 
-CPU percentages are shares of **one logical CPU**. RSS includes shared resident pages and measures the window process. Hardware acceleration, the desktop compositor, sampling frequency and the number of processes can change these results. See the [benchmark method and detailed results](PERFORMANCE.md).
+CPU percentages are shares of **one logical CPU**, the same scale `top` uses, where 100% is one CPU fully busy. Divide by the number of logical CPUs for the share of the whole machine. RSS includes shared resident pages and measures the window process. Hardware acceleration, the desktop compositor, sampling frequency and the number of processes can change these results. See the [benchmark method and detailed results](PERFORMANCE.md).
 
 ### ASUS Zenbook A16, December 11
 
@@ -72,6 +72,13 @@ Separate measurements from the same day show the cost of animating the Night Dri
 | --- | ---: | ---: |
 | Vulkan | 7.3% | 1.9% |
 | OpenGL | 10.6% | 2.2% |
+
+### Notes on these numbers
+
+- The Intel figures are from Shrew 0.2.2, not the current 0.2.4, and were measured with Qt's offscreen platform and software renderer rather than in a normal desktop session with GPU rendering. They show the app's own overhead under controlled conditions, not exactly what you will see on your desktop.
+- The A16 figures came from an earlier development build under different conditions and are higher. The two sets are not directly comparable.
+- RSS counts shared pages such as the Qt libraries, which other Qt apps already running also use, so it overstates the memory Shrew alone adds.
+- Still to do: measure 0.2.4 in a normal desktop session on both the Intel desktop and the A16, with the same method.
 
 ## Battery and resource management
 
