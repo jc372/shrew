@@ -32,6 +32,7 @@ The standalone dashboard can run on KDE Plasma, GNOME, Hyprland and other Qt-cap
 | Arch Linux ARM | Physical ARM64 Zenbook A16 | December 11 native development builds | Live readings, battery sampling and graphics startup. |
 | Debian 13 and Fedora 45 | Local x86-64 QEMU guests | 0.2.4 native | DEB and RPM upgraded from 0.2.3, returned panel readings and launched offscreen. The portable archive also launched on both guests. |
 | Ubuntu Server 26.04.1 LTS | Local x86-64 QEMU guest | 0.2.4 native | APT installed the published DEB in a fresh guest. The installed app and extracted portable archive both returned panel readings and launched offscreen with Qt 6.10.2. |
+| Arch Linux | Local x86-64 QEMU guest | 0.2.4 native | Built the proposed AUR recipe from the tagged source, installed it with Pacman and checked panel output and offscreen launch. The published Arch package and portable archive also returned panel data. |
 | Debian 13 and Fedora 45 | GitHub Actions containers on x86-64 and native ARM64 runners | 0.2.4 native | Packages built, installed and launched offscreen. |
 | Arch Linux and Arch Linux ARM | GitHub Actions container on x86-64 and Arch Linux ARM chroot on a native ARM64 runner | 0.2.4 native | Pacman packages built, installed and launched offscreen. |
 
