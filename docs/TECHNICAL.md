@@ -24,6 +24,20 @@ The native release packages do not require Python. On Linux, Shrew can use Vulka
 
 The standalone dashboard can run on KDE Plasma, GNOME, Hyprland and other Qt-capable Linux desktops. The bundled tray and desktop widgets require Plasma 6. The [download table](../README.md#downloads) lists package links. The [install notes](STATE.md#install-and-launch-tests) record which environments were exercised and with which versions.
 
+### Tested distributions
+
+| Distribution | Environment | Shrew version | Checks |
+| --- | --- | --- | --- |
+| CachyOS | Physical x86-64 desktop | 0.2.4 native | Published portable archive launched offscreen with Qt 6.12.1. |
+| Arch Linux ARM | Physical ARM64 Zenbook A16 | December 11 native development builds | Live readings, battery sampling and graphics startup. |
+| Debian 13 and Fedora 45 | Local x86-64 QEMU guests | 0.2.4 native | DEB and RPM upgraded from 0.2.3, returned panel readings and launched offscreen. The portable archive also launched on both guests. |
+| Debian 13 and Fedora 45 | GitHub Actions containers on x86-64 and native ARM64 runners | 0.2.4 native | Packages built, installed and launched offscreen. |
+| Arch Linux and Arch Linux ARM | GitHub Actions container on x86-64 and Arch Linux ARM chroot on a native ARM64 runner | 0.2.4 native | Pacman packages built, installed and launched offscreen. |
+| Arch Linux, Debian sid and Fedora 45 | Local x86-64 QEMU guests | 0.1.1 Python/PySide6 | Distribution packages and portable launchers checked under Weston Wayland. |
+| Debian sid, Debian 13, Fedora 45 and Ubuntu 26.04 | ARM64 containers | 0.1.2 Python/PySide6 | DEB or RPM installation and offscreen launch. |
+
+The [main release build](https://github.com/jc372/shrew/actions/runs/49356075028) and [Arch ARM build](https://github.com/jc372/shrew/actions/runs/49356411710) provide the v0.2.4 CI logs.
+
 ## Hardware coverage
 
 | Hardware | What was exercised |
@@ -34,6 +48,8 @@ The standalone dashboard can run on KDE Plasma, GNOME, Hyprland and other Qt-cap
 
 ## CPU and memory benchmarks
 
+### Intel CachyOS, December 14
+
 These are medians from three Shrew 0.2.2 runs on the Intel CachyOS system above, with a two-second sampling interval and Qt running offscreen with software rendering.
 
 | Open page | Window CPU | Collector CPU | Combined CPU | Window RSS |
@@ -43,16 +59,46 @@ These are medians from three Shrew 0.2.2 runs on the Intel CachyOS system above,
 
 CPU percentages are shares of **one logical CPU**. RSS includes shared resident pages and measures the window process. Hardware acceleration, the desktop compositor, sampling frequency and the number of processes can change these results. See the [benchmark method and detailed results](PERFORMANCE.md).
 
+### ASUS Zenbook A16, December 11
+
+These measurements are from an earlier development build on the Snapdragon A16 with Adreno X2-90 graphics. The machine, build and rendering conditions differed from the Intel test above. Memory is shown in the original reported units.
+
+| Overview renderer | CPU (% of one logical core) | Reported memory |
+| --- | ---: | ---: |
+| Vulkan | 6.2% | 149 MB |
+| OpenGL | 7.3% | 181 MB |
+
+Separate measurements from the same day show the cost of animating the Night Drive scene on Overview at 1100 × 800. [Development measurements](STATE.md#in-flight)
+
+| Overview renderer | Moving (% of one logical core) | Still (% of one logical core) |
+| --- | ---: | ---: |
+| Vulkan | 7.3% | 1.9% |
+| OpenGL | 10.6% | 2.2% |
+
 ## Battery and resource management
 
-- The default sampling interval is two seconds on external power and ten seconds while the battery is discharging. Each interval can be set separately.
-- Scenes stay still on battery by default. Users can enable motion on battery or disable it everywhere. Animation stops when the window is hidden or sampling is paused.
-- When a scene is moving, Shrew measures the window’s own CPU use and reduces the animation frame rate if it repeatedly exceeds its budget. The budget adjusts with overall CPU load. On external power the scene runs at roughly 15, 11, 7.5 or 5 frames per second, and can pause if the slowest rate still uses too much CPU. The frame rate adjusts independently of the sampling interval.
-- The dashboard creates the open page on demand and avoids collecting expensive details on pages that do not need them.
+| Setting or condition | Default behavior |
+| --- | --- |
+| Sampling on external power | Every 2 seconds |
+| Sampling while the battery is discharging | Every 10 seconds |
+| Scene animation on external power | Starts at about 15 FPS |
+| Scene animation on battery | Disabled. If explicitly enabled, it starts at about 8 FPS. |
+| Reduced animation rates on external power | About 11, 7.5 and 5 FPS |
+| Scene animation when the window is hidden or sampling is paused | Disabled |
+
+The two sampling intervals can be set separately. Shrew measures the window’s own CPU use and slows moving scenes if it repeatedly exceeds an allowance that adjusts with overall CPU load. Motion can pause if the slowest rate still uses too much CPU. The frame rate adjusts independently of the sampling interval. The dashboard creates the open page on demand and collects expensive details only when needed.
 
 ## Kernel diagnostics and freeze detection
 
-The Kernel page shows the running kernel release and CPU architecture. It groups readable kernel journal messages and shows alerts for events such as failed suspend or resume, storage errors, PCIe errors and unusually noisy log sources. It also uses PCIe error counters exposed by Linux. A small number of correctable PCIe errors is displayed for information. Higher counts or uncorrectable errors receive more prominent alerts.
+The Kernel page shows the running kernel release and CPU architecture. It groups readable kernel journal messages and shows alerts for events such as failed suspend or resume, storage errors, PCIe errors and unusually noisy log sources. For PCIe devices that expose error counters, Shrew uses these thresholds for the current boot.
+
+| PCIe errors per device | Shrew behavior |
+| --- | --- |
+| 1–99 correctable errors | Informational |
+| 100 or more correctable errors | Warning |
+| Any uncorrectable error | Serious alert, including when correctable errors are also present |
+
+These thresholds determine how Shrew displays alerts. Hardware health depends on the device, the error pattern and other symptoms.
 
 The collector looks for normal shutdown markers in the previous boot’s journal and can summarize warnings or errors recorded before an apparently unclean end. Separately, storage history records likely drive stalls inferred from changes in kernel I/O counters between samples. An unclean boot can follow a freeze, a crash or power loss. Journal evidence alone cannot distinguish those causes reliably, and an unreadable or missing previous journal leaves the outcome unknown.
 
