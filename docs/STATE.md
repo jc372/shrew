@@ -31,6 +31,7 @@ runners. [Release build](https://github.com/jc372/shrew/actions/runs/49356075028
 | --- | --- | --- |
 | Debian 13 x86-64 QEMU guest | 0.2.4 | APT upgrade, panel output and offscreen launch passed. The extracted portable archive also launched offscreen. |
 | Fedora 45 x86-64 QEMU guest | 0.2.4 | DNF upgrade, panel output and offscreen launch passed. The extracted portable archive also launched offscreen. |
+| Ubuntu Server 26.04.1 LTS x86-64 QEMU guest, Qt 6.10.2 | 0.2.4 | APT installed the published DEB in a fresh guest. The installed and portable builds both returned panel data and launched offscreen as a regular user. |
 | CachyOS x86-64 host, Qt 6.12.1 | 0.2.4 | The published portable binary launched offscreen on the same system where v0.2.3 failed at startup with a Qt copy relocation error. |
 | CachyOS x86-64 host, PySide6 6.12.0 | 0.1.1 at `92b7aae` | CMake user-prefix install and portable archive launched offscreen. Dashboard, desktop entry, and AppStream tests passed. |
 | Arch Linux x86-64 QEMU guest, PySide6 6.12.0 | 0.1.1 at `92b7aae` | `pacman -U` installed the native package. The native and portable launchers and dashboard checks passed under Weston Wayland. |
