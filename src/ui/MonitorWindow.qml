@@ -3862,6 +3862,13 @@ ApplicationWindow {
 
                     Heading { text: qsTr("Kernel") }
                     Caption {
+                        visible: Boolean(monitor.system.kernel)
+                        Layout.fillWidth: true
+                        wrapMode: Text.Wrap
+                        text: [qsTr("Running kernel %1").arg(monitor.system.kernel || ""), monitor.system.arch]
+                            .filter(Boolean).join(" · ")
+                    }
+                    Caption {
                         readonly property var previous: monitor.kernel.previous || null
                         text: [monitor.kernel.available === false ? qsTr("journalctl isn't available: PCIe counters only")
                                 : monitor.kernel.uptime === undefined ? qsTr("Reading the kernel log…")

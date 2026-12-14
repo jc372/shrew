@@ -25,6 +25,11 @@
     </screenshot>
   </screenshots>
   <releases>
+    <release version="0.2.3" date="2026-12-14">
+      <description>
+        <p>The Kernel page now starts with the running kernel release and processor architecture.</p>
+      </description>
+    </release>
     <release version="0.2.2" date="2026-12-13">
       <description>
         <p>Correctable PCIe errors, which the hardware fixes by itself, no longer show as a failing drive: a few are shown in grey for information, with what they mean, and only 100 or more in one boot turn yellow. Alerts for PCIe errors now say what to do.</p>

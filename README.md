@@ -64,14 +64,14 @@ verify it:
 sha256sum --ignore-missing -c SHA256SUMS
 ```
 
-Direct downloads for v0.2.2. [SHA256SUMS](https://github.com/jc372/shrew/releases/download/v0.2.2/SHA256SUMS).
+Direct downloads for v0.2.3. [SHA256SUMS](https://github.com/jc372/shrew/releases/download/v0.2.3/SHA256SUMS).
 
 | Distribution | x86-64 | ARM64 | Install command |
 | --- | --- | --- | --- |
-| Arch Linux and derivatives | [x86_64](https://github.com/jc372/shrew/releases/download/v0.2.2/shrew-0.2.2-1-x86_64.pkg.tar.zst) | [aarch64](https://github.com/jc372/shrew/releases/download/v0.2.2/shrew-0.2.2-1-aarch64.pkg.tar.zst) | `sudo pacman -U ./shrew-*.pkg.tar.zst` |
-| Fedora 45 | [x86_64](https://github.com/jc372/shrew/releases/download/v0.2.2/shrew-0.2.2-1.x86_64.rpm) | [aarch64](https://github.com/jc372/shrew/releases/download/v0.2.2/shrew-0.2.2-1.aarch64.rpm) | `sudo dnf install ./shrew-*.rpm` |
-| Debian 13 and Ubuntu 26.04 or newer | [amd64](https://github.com/jc372/shrew/releases/download/v0.2.2/shrew_0.2.2-1_amd64.deb) | [arm64](https://github.com/jc372/shrew/releases/download/v0.2.2/shrew_0.2.2-1_arm64.deb) | `sudo apt install ./shrew_*.deb` |
-| Other Linux (Qt 6.8+) | [x86_64](https://github.com/jc372/shrew/releases/download/v0.2.2/shrew-0.2.2-x86_64.tar.gz) | [aarch64](https://github.com/jc372/shrew/releases/download/v0.2.2/shrew-0.2.2-aarch64.tar.gz) | [Portable archive instructions](#portable-archive) |
+| Arch Linux and derivatives | [x86_64](https://github.com/jc372/shrew/releases/download/v0.2.3/shrew-0.2.3-1-x86_64.pkg.tar.zst) | [aarch64](https://github.com/jc372/shrew/releases/download/v0.2.3/shrew-0.2.3-1-aarch64.pkg.tar.zst) | `sudo pacman -U ./shrew-*.pkg.tar.zst` |
+| Fedora 45 | [x86_64](https://github.com/jc372/shrew/releases/download/v0.2.3/shrew-0.2.3-1.x86_64.rpm) | [aarch64](https://github.com/jc372/shrew/releases/download/v0.2.3/shrew-0.2.3-1.aarch64.rpm) | `sudo dnf install ./shrew-*.rpm` |
+| Debian 13 and Ubuntu 26.04 or newer | [amd64](https://github.com/jc372/shrew/releases/download/v0.2.3/shrew_0.2.3-1_amd64.deb) | [arm64](https://github.com/jc372/shrew/releases/download/v0.2.3/shrew_0.2.3-1_arm64.deb) | `sudo apt install ./shrew_*.deb` |
+| Other Linux (Qt 6.8+) | [x86_64](https://github.com/jc372/shrew/releases/download/v0.2.3/shrew-0.2.3-x86_64.tar.gz) | [aarch64](https://github.com/jc372/shrew/releases/download/v0.2.3/shrew-0.2.3-aarch64.tar.gz) | [Portable archive instructions](#portable-archive) |
 
 After installation, open Shrew from your app menu or run `shrew`.
 See the [install and launch test results](docs/STATE.md#install-and-launch-tests)
