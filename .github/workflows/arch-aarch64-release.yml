@@ -28,10 +28,11 @@ jobs:
           gpg --batch --keyserver hkps://keyserver.ubuntu.com --recv-keys "$key"
           fingerprint=$(gpg --with-colons --fingerprint "$key" | awk -F: '$1 == "fpr" { print $10; exit }')
           test "$fingerprint" = "$key"
+          # The official downloads page links to this host over HTTP; authenticate the archive with its detached signature.
           curl -fL --retry 3 -o "$RUNNER_TEMP/alarm-rootfs.tar.gz" \
-            https://os.archlinuxarm.org/os/ArchLinuxARM-aarch64-latest.tar.gz
+            http://os.archlinuxarm.org/os/ArchLinuxARM-aarch64-latest.tar.gz
           curl -fL --retry 3 -o "$RUNNER_TEMP/alarm-rootfs.tar.gz.sig" \
-            https://os.archlinuxarm.org/os/ArchLinuxARM-aarch64-latest.tar.gz.sig
+            http://os.archlinuxarm.org/os/ArchLinuxARM-aarch64-latest.tar.gz.sig
           gpg --verify "$RUNNER_TEMP/alarm-rootfs.tar.gz.sig" "$RUNNER_TEMP/alarm-rootfs.tar.gz"
           sudo mkdir -p /opt/alarm
           sudo bsdtar -xpf "$RUNNER_TEMP/alarm-rootfs.tar.gz" -C /opt/alarm
