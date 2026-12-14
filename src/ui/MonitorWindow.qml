@@ -173,6 +173,8 @@ ApplicationWindow {
         aboutRequested = key === "about"
     }
     readonly property string sourceUrl: "https://github.com/jc372/shrew"
+    property string availableRelease
+    property bool releaseChecked: false
     property url noticesUrl    // THIRD-PARTY-NOTICES.md, set by dashboard.cpp
 
     // View options, saved by dashboard.cpp.
@@ -1817,6 +1819,45 @@ ApplicationWindow {
                     anchors.centerIn: parent
                     name: monitor.paused ? "play" : "pause"
                     ink: monitor.paused ? monitor.surface : monitor.ink
+                }
+            }
+            Caption {
+                id: releaseStatus
+                readonly property bool updateAvailable: monitor.availableRelease !== ""
+                readonly property string installedVersion: Qt.application.version
+                readonly property string description: updateAvailable ? qsTr("Update to %1").arg(monitor.availableRelease)
+                    : monitor.releaseChecked ? qsTr("%1 · Current").arg(installedVersion)
+                    : qsTr("Version %1").arg(installedVersion)
+                Layout.alignment: Qt.AlignHCenter
+                Layout.maximumWidth: menu.width - 20
+                horizontalAlignment: Text.AlignHCenter
+                elide: Text.ElideRight
+                text: monitor.wideMenu ? description : updateAvailable ? monitor.availableRelease
+                    : monitor.releaseChecked ? qsTr("%1\nCurrent").arg(installedVersion) : installedVersion
+                color: updateAvailable ? monitor.accent : monitor.muted
+                font.underline: updateAvailable
+                font.bold: activeFocus
+                activeFocusOnTab: updateAvailable
+                Accessible.role: updateAvailable ? Accessible.Link : Accessible.StaticText
+                Accessible.name: description
+                Accessible.onPressAction: openReleases()
+                Keys.onReturnPressed: openReleases()
+                Keys.onSpacePressed: openReleases()
+                ToolTip.visible: releaseHover.hovered && !monitor.wideMenu
+                ToolTip.text: description
+
+                function openReleases() {
+                    if (updateAvailable)
+                        Qt.openUrlExternally(monitor.sourceUrl + "/releases")
+                }
+
+                HoverHandler {
+                    id: releaseHover
+                    cursorShape: releaseStatus.updateAvailable ? Qt.PointingHandCursor : Qt.ArrowCursor
+                }
+                TapHandler {
+                    enabled: releaseStatus.updateAvailable
+                    onTapped: releaseStatus.openReleases()
                 }
             }
         }

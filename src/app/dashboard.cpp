@@ -7,7 +7,12 @@
 #include <QFontDatabase>
 #include <QGuiApplication>
 #include <QIcon>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QLoggingCategory>
+#include <QNetworkAccessManager>
+#include <QNetworkReply>
+#include <QNetworkRequest>
 #include <QProcess>
 #include <QQmlApplicationEngine>
 #include <QQuickWindow>
@@ -17,6 +22,7 @@
 #include <QStyleHints>
 #include <QTimer>
 #include <QUrl>
+#include <QVersionNumber>
 #include <algorithm>
 
 #if defined(__GLIBC__)
@@ -109,6 +115,45 @@ QQuickWindow *createWindow(QGuiApplication &app, QQmlApplicationEngine &engine)
         }
     }
     return window;
+}
+
+void checkForRelease(QQuickWindow *window)
+{
+    // The response can change the notification version. The browser link is fixed in QML.
+    auto *network = new QNetworkAccessManager(window);
+    QNetworkRequest request(QUrl(QStringLiteral("https://api.github.com/repos/jc372/shrew/releases/latest")));
+    request.setRawHeader("User-Agent", "Shrew/" SHREW_VERSION);
+    request.setRawHeader("Accept", "application/vnd.github+json");
+    request.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::ManualRedirectPolicy);
+    auto *reply = network->get(request);
+    QTimer::singleShot(5000, reply, [reply] {
+        if (reply->isRunning())
+            reply->abort();
+    });
+    constexpr qint64 maxBytes = 256 * 1024;
+    reply->setReadBufferSize(maxBytes);
+    QObject::connect(reply, &QNetworkReply::readyRead, reply, [reply, maxBytes] {
+        if (reply->bytesAvailable() >= maxBytes)
+            reply->abort();
+    });
+    QObject::connect(reply, &QNetworkReply::finished, window, [reply, network, window] {
+        network->deleteLater();
+        if (reply->error() != QNetworkReply::NoError
+            || reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt() != 200)
+            return;
+
+        const auto release = QJsonDocument::fromJson(reply->readAll()).object();
+        const QString tag = release.value(QStringLiteral("tag_name")).toString();
+        static const QRegularExpression versionTag(QStringLiteral(R"(\Av[0-9]{1,9}\.[0-9]{1,9}\.[0-9]{1,9}\z)"));
+        if (release.value(QStringLiteral("draft")).toBool(true) || release.value(QStringLiteral("prerelease")).toBool(true)
+            || !versionTag.match(tag).hasMatch())
+            return;
+
+        const auto latest = QVersionNumber::fromString(tag.mid(1));
+        if (latest > QVersionNumber::fromString(QGuiApplication::applicationVersion()))
+            window->setProperty("availableRelease", latest.toString());
+        window->setProperty("releaseChecked", true);
+    });
 }
 
 Dashboard::Dashboard(QQmlApplicationEngine *engine, QQuickWindow *window, QObject *parent)

@@ -249,6 +249,7 @@ int main(int argc, char *argv[])
     }
 #endif
     dashboard.showPage(page);
+    shrew::checkForRelease(window);
     const int result = app.exec();
     dashboard.close();
     return result;

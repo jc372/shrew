@@ -51,14 +51,14 @@ endif()
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
-find_package(Qt6 6.8 REQUIRED COMPONENTS Gui Qml Quick)
+find_package(Qt6 6.8 REQUIRED COMPONENTS Gui Network Qml Quick)
 find_package(Qt6 6.8 QUIET OPTIONAL_COMPONENTS DBus Test)
 qt_standard_project_setup(REQUIRES 6.8)
 
 # The window: everything but main(), so the tests can drive it.
 add_library(shrew_app STATIC src/app/platform.cpp src/app/dashboard.cpp src/app/graphics.cpp)
 target_include_directories(shrew_app PUBLIC src/app)
-target_link_libraries(shrew_app PUBLIC Qt6::Gui Qt6::Qml Qt6::Quick shrew_core)
+target_link_libraries(shrew_app PUBLIC Qt6::Gui Qt6::Network Qt6::Qml Qt6::Quick shrew_core)
 target_link_libraries(shrew_app PRIVATE ${CMAKE_DL_LIBS})  # graphics.cpp loads libvulkan at run time, if present
 target_compile_definitions(shrew_app PUBLIC
     SHREW_VERSION="${PROJECT_VERSION}"

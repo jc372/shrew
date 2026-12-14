@@ -24,6 +24,8 @@ namespace shrew {
 // Load the dashboard QML into a new engine. Returns the window, or nullptr if the QML failed to load.
 QQuickWindow *createWindow(QGuiApplication &app, QQmlApplicationEngine &engine);
 
+void checkForRelease(QQuickWindow *window);
+
 class Dashboard : public QObject
 {
     Q_OBJECT
