@@ -22,8 +22,16 @@ As of: 2026-12-14
 
 ## Install and launch tests
 
+For [v0.2.4](https://github.com/jc372/shrew/releases/tag/v0.2.4), all eight downloads matched the published
+`SHA256SUMS`. The published x86-64 DEB and RPM upgraded v0.2.3 in local QEMU guests, returned panel data, and
+launched offscreen as a regular user. GitHub Actions also installed and launched both packages on native ARM64
+runners. [Release build](https://github.com/jc372/shrew/actions/runs/49356075028)
+
 | Environment | Shrew build | Install and launch result |
 | --- | --- | --- |
+| Debian 13 x86-64 QEMU guest | 0.2.4 | APT upgrade, panel output and offscreen launch passed. The extracted portable archive also launched offscreen. |
+| Fedora 45 x86-64 QEMU guest | 0.2.4 | DNF upgrade, panel output and offscreen launch passed. The extracted portable archive also launched offscreen. |
+| CachyOS x86-64 host, Qt 6.12.1 | 0.2.4 | The published portable binary launched offscreen on the same system where v0.2.3 failed at startup with a Qt copy relocation error. |
 | CachyOS x86-64 host, PySide6 6.12.0 | 0.1.1 at `92b7aae` | CMake user-prefix install and portable archive launched offscreen. Dashboard, desktop entry, and AppStream tests passed. |
 | Arch Linux x86-64 QEMU guest, PySide6 6.12.0 | 0.1.1 at `92b7aae` | `pacman -U` installed the native package. The native and portable launchers and dashboard checks passed under Weston Wayland. |
 | Debian sid x86-64 QEMU guest, PySide6 6.11.2 | 0.1.1 at `92b7aae` | APT installed the DEB. The native and portable launchers and dashboard checks passed under Weston Wayland. |
@@ -154,8 +162,9 @@ App-menu launch and ARM64 native package installation remain unverified for
   `EnabledByDefault` lets Plasma's tray add Shrew itself the first time it sees it. (It was
   reverted on `release/0.1.1` and restored the same day, 2026-12-08.) The Widgets repo
   dropped its own Shrew widget.
-- v0.2.2 is the latest published release. Version 0.2.3 adds the running kernel release and processor architecture
-  at the top of the Kernel page; its GitHub Actions release build is pending.
+- v0.2.4 fixes portable startup with Qt builds that reject copy relocations. Release CI checks the portable
+  binaries for Qt copy relocations. Version 0.2.3 added the running kernel release and processor architecture at
+  the top of the Kernel page.
 - On ARM64, the offscreen
   widget started Shrew and returned live CPU and memory readings. App and
   widget activation reused the same process.

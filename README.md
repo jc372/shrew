@@ -79,6 +79,9 @@ for the machines and package formats tested. Version 0.1.2 and older were Python
 
 ### Portable archive
 
+If the v0.2.3 portable launcher reports a Qt copy relocation error at startup, download v0.2.4 or newer and
+extract it into a new directory.
+
 You need Qt 6.8 or newer with Qt Quick Controls, Qt Quick Shapes and SVG support, and GNU coreutils. Use the Qt
 Wayland plugin on Wayland. On Fedora, the Qt packages are `qt6-qtdeclarative`, `qt6-qtsvg` and `qt6-qtwayland`.
 Shrew uses `busctl` to read extra battery and drive-health data when UPower and UDisks are available. Hardware
