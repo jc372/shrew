@@ -55,6 +55,13 @@ jobs:
         run: |
           cpack --config build/CPackConfig.cmake -G DEB -B dist
           cpack --config build/CPackConfig.cmake -G TGZ -B dist
+          portable=$(mktemp -d)
+          tar -xf dist/*.tar.gz -C "$portable" --strip-components=1
+          readelf -Wr "$portable/bin/shrew" > "$portable/relocations.txt"
+          if grep -E 'COPY.*@Qt' "$portable/relocations.txt"; then
+            echo "The portable launcher contains Qt copy relocations."
+            exit 1
+          fi
           dpkg-deb -f dist/*.deb Package Version Architecture Depends
           apt-get install -y ./dist/*.deb
       - name: RPM

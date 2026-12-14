@@ -25,6 +25,11 @@
     </screenshot>
   </screenshots>
   <releases>
+    <release version="0.2.4" date="2026-12-14">
+      <description>
+        <p>Fixes startup on Linux systems whose Qt libraries reject copy relocations, including with the portable download.</p>
+      </description>
+    </release>
     <release version="0.2.3" date="2026-12-14">
       <description>
         <p>The Kernel page now starts with the running kernel release and processor architecture.</p>

@@ -6,7 +6,6 @@ on:
       release_tag:
         description: Existing Shrew release to update
         required: true
-        default: v0.2.3
 
 permissions:
   contents: write
@@ -16,6 +15,9 @@ jobs:
     runs-on: ubuntu-24.04-arm
     steps:
       - uses: actions/checkout@v5
+        with:
+          ref: refs/tags/${{ inputs.release_tag }}
+          persist-credentials: false
 
       - name: Install host tools
         run: |

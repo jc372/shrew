@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.20)
-project(Shrew VERSION 0.2.3 LANGUAGES CXX)
+project(Shrew VERSION 0.2.4 LANGUAGES CXX)
 
 set(CMAKE_INSTALL_LIBDIR "lib" CACHE PATH "Object code libraries")
 include(GNUInstallDirs)
@@ -60,6 +60,11 @@ add_library(shrew_app STATIC src/app/platform.cpp src/app/dashboard.cpp src/app/
 target_include_directories(shrew_app PUBLIC src/app)
 target_link_libraries(shrew_app PUBLIC Qt6::Gui Qt6::Network Qt6::Qml Qt6::Quick shrew_core)
 target_link_libraries(shrew_app PRIVATE ${CMAKE_DL_LIBS})  # graphics.cpp loads libvulkan at run time, if present
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND CMAKE_CXX_COMPILER_ID MATCHES "^(GNU|Clang)$")
+    # Qt on some distributions protects exported data such as staticMetaObject.
+    # Compile the library and its callers as PIC to avoid ELF copy relocations.
+    target_compile_options(shrew_app PUBLIC -fPIC)
+endif()
 target_compile_definitions(shrew_app PUBLIC
     SHREW_VERSION="${PROJECT_VERSION}"
     SHREW_DATA_FROM_BIN="${SHREW_DATA_FROM_BIN}"
