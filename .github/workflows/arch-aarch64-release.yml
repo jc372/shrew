@@ -40,6 +40,7 @@ jobs:
           sudo bsdtar -xpf "$RUNNER_TEMP/alarm-rootfs.tar.gz" -C /opt/alarm
           sudo rm -f /opt/alarm/etc/resolv.conf
           sudo install -m 644 /etc/resolv.conf /opt/alarm/etc/resolv.conf
+          sudo mount --bind /opt/alarm /opt/alarm
           sudo mount --rbind /dev /opt/alarm/dev
           sudo mount -t proc proc /opt/alarm/proc
           sudo mount -t sysfs sysfs /opt/alarm/sys
@@ -98,3 +99,4 @@ jobs:
           sudo umount -R /opt/alarm/dev 2>/dev/null || true
           sudo umount /opt/alarm/proc 2>/dev/null || true
           sudo umount /opt/alarm/sys 2>/dev/null || true
+          sudo umount /opt/alarm 2>/dev/null || true
