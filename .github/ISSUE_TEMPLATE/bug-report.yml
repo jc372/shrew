@@ -1,0 +1,38 @@
+name: Bug report
+description: Report a reproducible problem in Shrew for Linux
+title: "[Bug] "
+body:
+  - type: markdown
+    attributes:
+      value: Please remove usernames, private paths, IP addresses, serial numbers and any other sensitive details from logs and screenshots.
+  - type: input
+    id: version
+    attributes:
+      label: Shrew version and install method
+      description: Run shrew --version or use Customize → About → Copy version details. Include the package format or source commit.
+    validations:
+      required: true
+  - type: textarea
+    id: environment
+    attributes:
+      label: Environment
+      description: Include your distro and version, CPU architecture, desktop session (Wayland or X11), and relevant hardware and drivers.
+    validations:
+      required: true
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: Steps to reproduce
+    validations:
+      required: true
+  - type: textarea
+    id: behavior
+    attributes:
+      label: Expected and actual behavior
+    validations:
+      required: true
+  - type: textarea
+    id: evidence
+    attributes:
+      label: Optional logs or screenshots
+      description: Include only the relevant, redacted excerpt.

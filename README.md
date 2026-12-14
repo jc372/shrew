@@ -1,5 +1,7 @@
 # Shrew
-![Shrew dashboard showing example CPU, memory, graphics, disk, network, and temperature readings](docs/shrew-overview.png)
+![Animated Shrew dashboard showing example CPU, memory, graphics, disk, network, and temperature readings](docs/shrew-overview.gif)
+
+[Watch the 30-second demo](docs/shrew-demo.mp4). The demo uses example readings.
 
 Shrew is a standalone Linux system monitor. It brings live CPU, memory, GPU,
 storage, network, and sensor readings into one window. Browse running
@@ -62,12 +64,14 @@ verify it:
 sha256sum --ignore-missing -c SHA256SUMS
 ```
 
-| Distribution | File | Install command |
-| --- | --- | --- |
-| Arch Linux and derivatives | `shrew-VERSION-1-ARCH.pkg.tar.zst` | `sudo pacman -U ./shrew-*.pkg.tar.*` |
-| Fedora 45 | `shrew-VERSION-1.ARCH.rpm` | `sudo dnf install ./shrew-*.rpm` |
-| Debian 13, Ubuntu 26.04, or newer | `shrew_VERSION-1_ARCH.deb` | `sudo apt install ./shrew_*.deb` |
-| Other Linux with Qt 6.8 or newer | `shrew-VERSION-ARCH.tar.gz` | See [portable archive instructions](#portable-archive). |
+Direct downloads for v0.2.2. [SHA256SUMS](https://github.com/jc372/shrew/releases/download/v0.2.2/SHA256SUMS).
+
+| Distribution | x86-64 | ARM64 | Install command |
+| --- | --- | --- | --- |
+| Arch Linux and derivatives | [x86_64](https://github.com/jc372/shrew/releases/download/v0.2.2/shrew-0.2.2-1-x86_64.pkg.tar.zst) | [aarch64](https://github.com/jc372/shrew/releases/download/v0.2.2/shrew-0.2.2-1-aarch64.pkg.tar.zst) | `sudo pacman -U ./shrew-*.pkg.tar.zst` |
+| Fedora 45 | [x86_64](https://github.com/jc372/shrew/releases/download/v0.2.2/shrew-0.2.2-1.x86_64.rpm) | [aarch64](https://github.com/jc372/shrew/releases/download/v0.2.2/shrew-0.2.2-1.aarch64.rpm) | `sudo dnf install ./shrew-*.rpm` |
+| Debian 13 and Ubuntu 26.04 or newer | [amd64](https://github.com/jc372/shrew/releases/download/v0.2.2/shrew_0.2.2-1_amd64.deb) | [arm64](https://github.com/jc372/shrew/releases/download/v0.2.2/shrew_0.2.2-1_arm64.deb) | `sudo apt install ./shrew_*.deb` |
+| Other Linux (Qt 6.8+) | [x86_64](https://github.com/jc372/shrew/releases/download/v0.2.2/shrew-0.2.2-x86_64.tar.gz) | [aarch64](https://github.com/jc372/shrew/releases/download/v0.2.2/shrew-0.2.2-aarch64.tar.gz) | [Portable archive instructions](#portable-archive) |
 
 After installation, open Shrew from your app menu or run `shrew`.
 See the [install and launch test results](docs/STATE.md#install-and-launch-tests)
@@ -126,6 +130,13 @@ the hottest sensor, network, disk activity and battery, each with five minutes
 of history, under a shrew that naps or runs with the CPU. Click a reading to
 open that page in Shrew. **Configure** picks what each copy shows, so you can
 add it more than once.
+
+## Support and privacy
+
+See [supported hardware and limitations](docs/SUPPORT.md),
+[privacy and network access](docs/PRIVACY.md), and the
+[comparison with other Linux monitors](docs/COMPARISON.md).
+See [measured CPU and memory overhead](docs/PERFORMANCE.md) for the test conditions and results.
 
 ## Build and package
 

@@ -1,0 +1,35 @@
+# Maintainer: jc372
+pkgname=shrew
+pkgver=0.2.2
+pkgrel=1
+pkgdesc='Shrew Linux system monitor'
+arch=('x86_64' 'aarch64')
+url='https://github.com/jc372/shrew'
+license=('MIT' 'OFL-1.1' 'Zlib')
+depends=('qt6-base>=6.8' 'qt6-declarative>=6.8' 'qt6-svg' 'coreutils')
+makedepends=('cmake' 'cargo')
+optdepends=('qt6-wayland: Wayland support'
+            'upower: additional battery readings'
+            'udisks2: drive health'
+            'iproute2: per-app connection counts'
+            'iputils: ping'
+            'iw: Wi-Fi signal')
+source=("$pkgname-$pkgver.tar.gz::$url/archive/refs/tags/v$pkgver.tar.gz")
+sha256sums=('bb746a6fa9df3990988fbcf39177c3cf573547d7b9c65b574c3f3eb57ff56ac0')
+
+prepare() {
+    cargo fetch --locked --manifest-path "$pkgname-$pkgver/core/Cargo.toml"
+    cargo fetch --locked --manifest-path "$pkgname-$pkgver/collectors/Cargo.toml"
+}
+
+build() {
+    export CARGO_NET_OFFLINE=true
+    cmake -S "$pkgname-$pkgver" -B build \
+        -DCMAKE_BUILD_TYPE=None -DCMAKE_INSTALL_PREFIX=/usr \
+        -DBUILD_TESTING=OFF -DSHREW_WITH_PLASMA=ON
+    cmake --build build
+}
+
+package() {
+    DESTDIR="$pkgdir" cmake --install build
+}

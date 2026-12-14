@@ -1,0 +1,26 @@
+pkgbase = shrew
+	pkgdesc = Shrew Linux system monitor
+	pkgver = 0.2.2
+	pkgrel = 1
+	url = https://github.com/jc372/shrew
+	arch = x86_64
+	arch = aarch64
+	license = MIT
+	license = OFL-1.1
+	license = Zlib
+	makedepends = cmake
+	makedepends = cargo
+	depends = qt6-base>=6.8
+	depends = qt6-declarative>=6.8
+	depends = qt6-svg
+	depends = coreutils
+	optdepends = qt6-wayland: Wayland support
+	optdepends = upower: additional battery readings
+	optdepends = udisks2: drive health
+	optdepends = iproute2: per-app connection counts
+	optdepends = iputils: ping
+	optdepends = iw: Wi-Fi signal
+	source = shrew-0.2.2.tar.gz::https://github.com/jc372/shrew/archive/refs/tags/v0.2.2.tar.gz
+	sha256sums = bb746a6fa9df3990988fbcf39177c3cf573547d7b9c65b574c3f3eb57ff56ac0
+
+pkgname = shrew
