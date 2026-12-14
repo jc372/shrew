@@ -11,7 +11,7 @@ Shrew is a standalone Linux system monitor for x86-64 and ARM64. It combines liv
 | Rust collectors | Short-lived programs read Linux interfaces such as `/proc` and `/sys` and return JSON. The dashboard requests the data needed for the open page. A missing, failed or timed-out collector leaves the reading unavailable. |
 | Plasma integration | The optional tray and desktop widgets get readings through `shrew --panel`, which does not start the dashboard. |
 
-The native release packages do not require Python. On Linux, Shrew can use Vulkan when it finds a suitable GPU and falls back to OpenGL when Vulkan is unavailable or fails at startup. See the [collector contract](COLLECTORS.md) and [build instructions](../README.md#build-and-package).
+On Linux, Shrew uses Vulkan when it finds a suitable GPU and falls back to OpenGL if Vulkan is unavailable or fails at startup. Versions up to 0.1.2 were written in Python with PySide6; from 0.2.0 Shrew is native C++ and Rust. See the [collector contract](COLLECTORS.md) and [build instructions](../README.md#build-and-package).
 
 ## Distributions and desktops
 
@@ -33,8 +33,6 @@ The standalone dashboard can run on KDE Plasma, GNOME, Hyprland and other Qt-cap
 | Debian 13 and Fedora 45 | Local x86-64 QEMU guests | 0.2.4 native | DEB and RPM upgraded from 0.2.3, returned panel readings and launched offscreen. The portable archive also launched on both guests. |
 | Debian 13 and Fedora 45 | GitHub Actions containers on x86-64 and native ARM64 runners | 0.2.4 native | Packages built, installed and launched offscreen. |
 | Arch Linux and Arch Linux ARM | GitHub Actions container on x86-64 and Arch Linux ARM chroot on a native ARM64 runner | 0.2.4 native | Pacman packages built, installed and launched offscreen. |
-| Arch Linux, Debian sid and Fedora 45 | Local x86-64 QEMU guests | 0.1.1 Python/PySide6 | Distribution packages and portable launchers checked under Weston Wayland. |
-| Debian sid, Debian 13, Fedora 45 and Ubuntu 26.04 | ARM64 containers | 0.1.2 Python/PySide6 | DEB or RPM installation and offscreen launch. |
 
 The [main release build](https://github.com/jc372/shrew/actions/runs/49356075028) and [Arch ARM build](https://github.com/jc372/shrew/actions/runs/49356411710) provide the v0.2.4 CI logs.
 
