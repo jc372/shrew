@@ -4,6 +4,11 @@ As of: 2026-12-15
 
 ## Working
 
+- Moved to thinhammer (2026-12-15, 0.2.6): the repo is `thinhammer/shrew`; old `jc372/shrew` links redirect. The
+  update check (`checkForRelease` in `src/app/dashboard.cpp`) follows a redirect only when it stays on
+  `https://api.github.com`, and aborts any other. Builds up to 0.2.5 don't follow redirects, so they no longer see new
+  releases (the user accepted this: Shrew had not been published). Settings stay in `~/.config/jc372/`.
+
 - NPU (2026-12-15, 0.2.5): `collectors/src/npu.rs` reports Qualcomm's Hexagon NPU (the `cdsp` remote processor) as
   `npus`: state, firmware, the hottest `nsphvx`/`nsphmx` sensors, whether `/dev/fastrpc-cdsp` opens for this user,
   whether libcdsprpc is installed, and, with `--npu-apps` (GPU page only), this user's processes holding it open
