@@ -495,6 +495,9 @@ void Dashboard::sample()
         arguments << QStringLiteral("--apps");
     if (!resting && (page == property("overviewPage").toInt() || page == property("networkPage").toInt()))
         arguments << QStringLiteral("--wifi");
+    // Which apps have the NPU open takes a look at every process's open files, so only the GPU page asks.
+    if (!resting && page == property("gpuPage").toInt())
+        arguments << QStringLiteral("--npu-apps");
     // Listing every process is the most expensive reading, so only the page that shows them asks.
     if (!resting && page == property("processesPage").toInt())
         arguments << QStringLiteral("--process-gpu");

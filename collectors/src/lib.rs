@@ -7,6 +7,7 @@ pub mod gpu;
 pub mod history;
 pub mod kernel;
 pub mod network;
+pub mod npu;
 pub mod power;
 pub mod sample;
 pub mod sensors;

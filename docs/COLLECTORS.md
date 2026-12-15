@@ -27,7 +27,7 @@ missing collector also counts as failed, and the page shows that no reading is a
 ## `sample`: the live reading
 
 Arguments: `--quick` (no process list), `--details` (drive and network names and sizes), `--graphics` (GPUs),
-`--process-gpu` (GPU use per process), `--power` (the Power page: processes with GPU use but no network connections,
+`--process-gpu` (GPU use per process), `--npu-apps` (the processes with an NPU open, for the GPU page), `--power` (the Power page: processes with GPU use but no network connections,
 plus `powerParts`), `--apps` (apps using the network), `--wifi`, and `--track` (add `history`).
 
 The field names follow Linux's own today, so other systems fill in the same names.
@@ -47,6 +47,7 @@ The field names follow Linux's own today, so other systems fill in the same name
 | `mounts` | With `--details`: the storage list |
 | `temperatures`, `temperatureAlerts` | Sensors grouped for display, and any at their limit |
 | `gpus` | One record per GPU: name, driver, load, memory used and total, temperature, clocks (each may be null) |
+| `npus` | One record per neural processor (on Linux, Qualcomm's Hexagon NPU, the `cdsp` remote processor): `id`, `name`, `vendor`, `soc`, `state`, `firmware`, `temp`, `vectorTemp`, `matrixTemp` (°C, null when unknown), `device`, `access` (`ready`, `no access` or `missing`), `runtime` (FastRPC library installed), `apps` (`[{pid, name, service}]` with `--npu-apps`, else null). No load: the platform doesn't report one. Empty when there is none |
 | `power`, `slowdown` | Power readings, and whether heat is slowing the CPU or GPU |
 | `processes` | Empty with `--quick` |
 | `powerParts` | With `--power`, else `null`: `clusters` (per CPU cluster: `cpus`, `residency` as [[MHz, ms], ...] since boot, `clock`, `idle` µs), `buses` (memory and cache clocks: `label`, `residency`, `clock`) and `backlight` (% or `null`). Counters are cumulative; the window compares two samples |

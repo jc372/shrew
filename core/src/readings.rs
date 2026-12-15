@@ -347,6 +347,12 @@ impl Tracker {
                 "recent": recent.as_deref().map(residency_json).or_else(|| before.get("recent").cloned()).unwrap_or(Value::Null),
             }));
         }
+        // NPUs report no load, so their chart is temperature, kept under their id ("cdsp") next to the GPUs.
+        for npu in next.get("npus").and_then(Value::as_array).into_iter().flatten() {
+            let Some(key) = npu.get("id").and_then(Value::as_str).map(String::from) else { continue };
+            let before = object(self.graphics_trends.get(&key));
+            gpu_history.insert(key, json!({"temp": append_sample(before.get("temp"), number(npu.get("temp")))}));
+        }
         self.graphics_trends = gpu_history;
 
         let result = json!({
@@ -483,5 +489,17 @@ mod tests {
         assert_eq!(trend["busy"], json!([40.0]));
         assert_eq!(trend["recent"], json!([[300.0, 750.0], [900.0, 250.0]]));
         assert_eq!(average_clock(Some(&[(300.0, 750.0), (900.0, 250.0)])), Some(450.0));
+    }
+
+    #[test]
+    fn npu_temperature_history() {
+        let mut tracker = Tracker::new();
+        tracker.accept(json!({"time": 1, "npus": [{"id": "cdsp", "temp": 45.5}]}));
+        let result = tracker.accept(json!({"time": 2, "gpus": [{"id": "gpu0"}], "npus": [{"id": "cdsp", "temp": 47.0}]}));
+        assert_eq!(result["graphicsTrends"]["cdsp"]["temp"], json!([45.5, 47.0]));
+        assert!(result["graphicsTrends"]["gpu0"].is_object(), "GPUs keep their own history");
+        // An unknown temperature adds no point.
+        let result = tracker.accept(json!({"time": 3, "npus": [{"id": "cdsp", "temp": null}]}));
+        assert_eq!(result["graphicsTrends"]["cdsp"]["temp"], json!([45.5, 47.0]));
     }
 }

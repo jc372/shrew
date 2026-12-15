@@ -143,7 +143,7 @@ ApplicationWindow {
 
     // Pages, in tab order. The keys are what the "Open on" option stores.
     readonly property var pageKeys: ["overview", "processes", "cpu", "gpu", "power", "storage", "diskmap", "network", "sensors", "system", "kernel", "aio", "customize"]
-    readonly property var pageTitles: [qsTr("Overview"), qsTr("Processes"), qsTr("CPU & Memory"), qsTr("GPU"), qsTr("Power"),
+    readonly property var pageTitles: [qsTr("Overview"), qsTr("Processes"), qsTr("CPU & Memory"), npus.length ? qsTr("GPU & NPU") : qsTr("GPU"), qsTr("Power"),
         qsTr("Storage"), qsTr("Disk Map"), qsTr("Network"), qsTr("Sensors"), qsTr("System"), qsTr("Kernel"), qsTr("AIO"), qsTr("Customize")]
     readonly property int overviewPage: 0
     readonly property int processesPage: 1
@@ -556,6 +556,15 @@ ApplicationWindow {
         return values.length ? Math.max(...values) : null
     }
     readonly property var graphics: snapshot.gpus || []
+    // Neural processors (collectors/src/npu.rs). No load is reported, so they show state and heat.
+    readonly property var npus: snapshot.npus || []
+    function npuStateText(state) {
+        return state === "running" || state === "attached" ? qsTr("Running") : state === "offline" ? qsTr("Off")
+            : state === "crashed" ? qsTr("Crashed") : state ? state.charAt(0).toUpperCase() + state.slice(1) : qsTr("Unknown")
+    }
+    function npuStateColor(state) {
+        return state === "running" || state === "attached" ? heatGreen : state === "crashed" ? heatRed : muted
+    }
     property var fans: []
 
     // Kernel trouble from `sample --kernel` (collectors/src/kernel.rs): read on the Kernel page, and every 30 s
@@ -1972,6 +1981,26 @@ ApplicationWindow {
                                 onClicked: monitor.page = monitor.gpuPage
                             }
                         }
+                        Repeater {
+                            model: monitor.npus
+                            Metric {
+                                objectName: "npuCard"
+                                required property var modelData
+                                readonly property var npu: modelData
+                                icon: "npu"
+                                format: monitor.temperature
+                                label: monitor.npus.length > 1 ? qsTr("NPU · %1").arg(npu.name) : qsTr("NPU")
+                                value: monitor.npuStateText(npu.state)
+                                valueLabel: npu.temp === null ? "" : monitor.temperature(npu.temp)
+                                subtitle: [monitor.npus.length > 1 ? "" : npu.name,
+                                    npu.access === "no access" ? qsTr("no access for apps") : ""].filter(Boolean).join(" · ")
+                                series: (monitor.graphicsTrends[npu.id] || {}).temp || []
+                                maxValue: Math.max(100, ...series)
+                                accent: monitor.mint
+                                actionLabel: qsTr("NPU details")
+                                onClicked: monitor.page = monitor.gpuPage
+                            }
+                        }
                         Metric {
                             visible: monitor.hasBattery
                             readonly property var live: monitor.batteryLive
@@ -2027,7 +2056,7 @@ ApplicationWindow {
                         }
                         Metric {
                             // The last card fills whatever is left of its row.
-                            readonly property int before: 3 + monitor.graphics.length + (monitor.hasBattery ? 1 : 0)
+                            readonly property int before: 3 + monitor.graphics.length + monitor.npus.length + (monitor.hasBattery ? 1 : 0)
                             Layout.columnSpan: monitor.cardColumns - before % monitor.cardColumns
                             readonly property var sensor: monitor.temperatures[0]
                             icon: "sensors"
@@ -2857,6 +2886,108 @@ ApplicationWindow {
                                 Caption {
                                     visible: !adapter.readings.length
                                     text: qsTr("This driver exposes the adapter's identity only")
+                                }
+                            }
+                        }
+                    }
+
+                    // ── NPUs (collectors/src/npu.rs) ──
+                    Heading {
+                        visible: monitor.npus.length > 0
+                        Layout.topMargin: 6
+                        text: monitor.npus.length > 1 ? qsTr("%1 NPUs").arg(monitor.npus.length) : qsTr("NPU")
+                    }
+                    Repeater {
+                        model: monitor.npus
+                        Panel {
+                            id: npuPanel
+                            objectName: "npuPanel"
+                            required property var modelData
+                            readonly property var npu: modelData
+                            readonly property var history: monitor.graphicsTrends[npu.id] || {}
+                            readonly property bool listed: npu.apps !== null && npu.apps !== undefined
+                            readonly property var apps: (npu.apps || []).filter(app => !app.service)
+                            readonly property var services: (npu.apps || []).filter(app => app.service)
+                            readonly property var readings: [
+                                {name: qsTr("State"), value: monitor.npuStateText(npu.state), color: monitor.npuStateColor(npu.state), show: true},
+                                {name: qsTr("Vector units"), value: monitor.temperature(npu.vectorTemp), note: "HVX", show: npu.vectorTemp !== null},
+                                {name: qsTr("Matrix units"), value: monitor.temperature(npu.matrixTemp), note: "HMX", show: npu.matrixTemp !== null},
+                                {name: qsTr("Access for apps"),
+                                    value: npu.access === "ready" ? qsTr("Yes") : npu.access === "no access" ? qsTr("No") : qsTr("No device"),
+                                    color: npu.access === "ready" ? monitor.heatGreen : monitor.amber,
+                                    note: npu.access === "ready" ? npu.device
+                                        : npu.access === "no access" ? qsTr("%1 isn't open to your account").arg(npu.device)
+                                        : qsTr("The FastRPC driver isn't loaded"), show: true},
+                                {name: qsTr("FastRPC library"), value: npu.runtime ? qsTr("Installed") : qsTr("Not found"),
+                                    note: npu.runtime ? "libcdsprpc" : qsTr("Apps may bring their own"),
+                                    show: true},
+                                {name: qsTr("Firmware"), value: npu.firmware || "", show: Boolean(npu.firmware)},
+                                {name: qsTr("Chip"), value: npu.soc || "", note: npu.vendor || "", show: Boolean(npu.soc)}
+                            ].filter(reading => reading.show)
+                            implicitHeight: npuBody.implicitHeight + 28
+
+                            ColumnLayout {
+                                id: npuBody
+                                anchors.top: parent.top
+                                anchors.left: parent.left
+                                anchors.right: parent.right
+                                anchors.margins: 14
+                                spacing: 12
+                                Heading { literal: true; text: npuPanel.npu.name; Layout.fillWidth: true; elide: Text.ElideRight }
+
+                                GridLayout {
+                                    Layout.fillWidth: true
+                                    columns: monitor.room >= 700 ? 3 : 2
+                                    uniformCellWidths: true
+                                    columnSpacing: 10
+                                    rowSpacing: 10
+                                    ChartBox {
+                                        visible: npuPanel.npu.temp !== null
+                                        Layout.columnSpan: 2
+                                        label: qsTr("Temperature")
+                                        value: monitor.temperature(npuPanel.npu.temp)
+                                        format: monitor.temperature
+                                        series: npuPanel.history.temp || []
+                                        maxValue: Math.max(100, ...series)
+                                        accent: monitor.amber
+                                        note: qsTr("Hottest of its vector and matrix units")
+                                    }
+                                    StatTile {
+                                        Layout.fillHeight: true
+                                        color: monitor.alternateSurface
+                                        label: qsTr("Apps using it")
+                                        value: npuPanel.listed ? String(npuPanel.apps.length) : "—"
+                                        note: !npuPanel.listed ? ""
+                                            : npuPanel.apps.length ? npuPanel.apps.map(app => app.name).join(", ")
+                                            : qsTr("None right now")
+                                    }
+                                }
+
+                                GridLayout {
+                                    Layout.fillWidth: true
+                                    columns: monitor.tileColumns
+                                    uniformCellWidths: true
+                                    columnSpacing: 10
+                                    rowSpacing: 10
+                                    Repeater {
+                                        model: npuPanel.readings
+                                        StatTile {
+                                            required property var modelData
+                                            color: monitor.alternateSurface
+                                            label: modelData.name
+                                            value: modelData.value || ""
+                                            valueColor: modelData.color || monitor.ink
+                                            note: modelData.note || ""
+                                        }
+                                    }
+                                }
+                                Caption {
+                                    Layout.fillWidth: true
+                                    wrapMode: Text.WordWrap
+                                    text: qsTr("Linux doesn't report how busy the NPU is, so Shrew shows its state, its heat and the apps that have it open. "
+                                        + "Only your own apps are visible.")
+                                        + (npuPanel.services.length ? " " + qsTr("Also open by FastRPC's own service: %1.")
+                                            .arg(npuPanel.services.map(app => app.name).join(", ")) : "")
                                 }
                             }
                         }

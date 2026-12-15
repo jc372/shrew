@@ -1,6 +1,7 @@
 //! The live reading the dashboard asks for every refresh.
 
 use crate::gpu::graphics_devices;
+use crate::npu::npus;
 use crate::network::{adapter_details, network_apps, sockets_now, wifi_links};
 use crate::power::{battery_supplies, battery_sysfs, power_parts};
 use crate::sensors::{display_temperatures, hardware, slowdowns};
@@ -20,6 +21,8 @@ pub struct Options {
     pub apps: bool,
     pub wifi: bool,
     pub power: bool,
+    /// List the processes that have an NPU open (the GPU page).
+    pub npu_apps: bool,
 }
 
 /// Bytes read from and written to drives. Only your own processes are readable.
@@ -260,7 +263,7 @@ pub fn sample(options: Options) -> Map<String, Value> {
             processes(options.process_graphics, true)
         },
         "mounts": if options.details { storage() } else { Vec::new() }, "temperatures": temperatures, "temperatureAlerts": alerts,
-        "gpus": gpus, "power": power, "slowdown": slowdown,
+        "gpus": gpus, "npus": npus(&raw_temperatures, options.npu_apps), "power": power, "slowdown": slowdown,
         "powerParts": if options.power { power_parts() } else { Value::Null },
         "networkApps": if options.apps { network_apps() } else { Value::Null },
         "wifi": if options.wifi { json!(wifi_links()) } else { Value::Null },

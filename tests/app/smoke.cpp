@@ -390,6 +390,66 @@ private slots:
 
     // Each theme keeps its own outfit and background, the Customize cards and the dressing preview show them, and they
     // survive a restart. Settings from before per-theme looks become the current theme's.
+    void npuReadings()
+    {
+        QStringList warnings;
+        static QStringList *seen;
+        seen = &warnings;
+        qInstallMessageHandler([](QtMsgType, const QMessageLogContext &, const QString &text) {
+            if (text.contains(QLatin1String(".qml:")))
+                *seen << text;
+        });
+        QQmlApplicationEngine engine;
+        QQuickWindow *window = createWindow(*qGuiApp, engine);
+        QVERIFY(window);
+        Dashboard dashboard(&engine, window);
+        QVERIFY(QTest::qWaitFor([&] { return window->property("memoryPercent").toDouble() > 0 && dashboard.jobs.isEmpty(); }, 9000));
+        // Paused, the collectors can't replace the reading below with this computer's own.
+        window->setProperty("paused", true);
+        QVERIFY(QTest::qWaitFor([&] { return dashboard.jobs.isEmpty(); }, 9000));
+        const auto app = [](int pid, const char *name, bool service) {
+            return QVariantMap{{QStringLiteral("pid"), pid}, {QStringLiteral("name"), QString::fromLatin1(name)}, {QStringLiteral("service"), service}};
+        };
+        const QVariantMap npu{{QStringLiteral("id"), QStringLiteral("cdsp")}, {QStringLiteral("name"), QStringLiteral("Hexagon NPU")},
+            {QStringLiteral("vendor"), QStringLiteral("Qualcomm")}, {QStringLiteral("soc"), QStringLiteral("glymur")},
+            {QStringLiteral("state"), QStringLiteral("running")}, {QStringLiteral("firmware"), QStringLiteral("qccdsp8480.mbn")},
+            {QStringLiteral("temp"), 52.4}, {QStringLiteral("vectorTemp"), 52.4}, {QStringLiteral("matrixTemp"), 50.1},
+            {QStringLiteral("device"), QStringLiteral("/dev/fastrpc-cdsp")}, {QStringLiteral("access"), QStringLiteral("ready")},
+            {QStringLiteral("runtime"), false},
+            {QStringLiteral("apps"), QVariantList{app(4242, "llama-server", false), app(812, "cdsprpcd", true)}}};
+        window->setProperty("snapshot", QVariantMap{{QStringLiteral("npus"), QVariantList{npu}}});
+        window->setProperty("graphicsTrends", QVariantMap{{QStringLiteral("cdsp"),
+            QVariantMap{{QStringLiteral("temp"), QVariantList{45.5, 46.0, 49.2, 52.4}}}}});
+        const int gpuPage = window->property("gpuPage").toInt();
+        QCOMPARE(window->property("pageTitles").toList().at(gpuPage).toString(), QStringLiteral("GPU & NPU"));
+        const QString shots = qEnvironmentVariable("SHREW_TEST_SHOTS");
+
+        window->setProperty("page", window->property("overviewPage"));
+        QQuickItem *card = nullptr;
+        QVERIFY(QTest::qWaitFor([&] { return (card = findItem(window->contentItem(), QStringLiteral("npuCard"))); }, 3000));
+        QVERIFY(card->isVisible());
+        QTest::qWait(300);
+        if (!shots.isEmpty())
+            window->grabWindow().save(shots + QStringLiteral("/npu-overview.png"));
+
+        window->setProperty("page", gpuPage);
+        QQuickItem *panel = nullptr;
+        QVERIFY(QTest::qWaitFor([&] { return (panel = findItem(window->contentItem(), QStringLiteral("npuPanel"))); }, 3000));
+        QVERIFY(panel->isVisible());
+        QCOMPARE(panel->property("apps").toList().size(), 1);
+        QCOMPARE(panel->property("services").toList().size(), 1);
+        QVERIFY(panel->property("listed").toBool());
+        QTest::qWait(300);
+        if (!shots.isEmpty())
+            window->grabWindow().save(shots + QStringLiteral("/npu-gpu-page.png"));
+
+        // Without an NPU, the page keeps its old name.
+        window->setProperty("snapshot", QVariantMap{});
+        QCOMPARE(window->property("pageTitles").toList().at(gpuPage).toString(), QStringLiteral("GPU"));
+        qInstallMessageHandler(nullptr);
+        QVERIFY2(warnings.isEmpty(), qPrintable(warnings.join(u'\n')));
+    }
+
     void themeLooks()
     {
         QSettings settings(QStringLiteral("jc372"), QStringLiteral("Shrew Standalone"));

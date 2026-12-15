@@ -29,6 +29,7 @@ fn main() {
             apps: has("--apps"),
             wifi: has("--wifi"),
             power: has("--power"),
+            npu_apps: has("--npu-apps"),
         });
         if has("--track") {
             let tracked = history::observe(&data);
