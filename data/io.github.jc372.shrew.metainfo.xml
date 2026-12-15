@@ -25,6 +25,11 @@
     </screenshot>
   </screenshots>
   <releases>
+    <release version="0.2.5" date="2026-12-15">
+      <description>
+        <p>Shows the neural processor (NPU) on Snapdragon laptops: a card on Overview, and on the GPU page, now "GPU &amp; NPU", its state, the temperature of its vector and matrix units, whether apps can reach it, and which of your apps are using it. Linux doesn't report how busy an NPU is, so Shrew doesn't guess.</p>
+      </description>
+    </release>
     <release version="0.2.4" date="2026-12-14">
       <description>
         <p>Fixes startup on Linux systems whose Qt libraries reject copy relocations, including with the portable download.</p>

@@ -1,8 +1,18 @@
 # State
 
-As of: 2026-12-14
+As of: 2026-12-15
 
 ## Working
+
+- NPU (2026-12-15, 0.2.5): `collectors/src/npu.rs` reports Qualcomm's Hexagon NPU (the `cdsp` remote processor) as
+  `npus`: state, firmware, the hottest `nsphvx`/`nsphmx` sensors, whether `/dev/fastrpc-cdsp` opens for this user,
+  whether libcdsprpc is installed, and, with `--npu-apps` (GPU page only), this user's processes holding it open
+  (`cdsprpcd`-style daemons flagged `service`). No load: nothing unprivileged reports one. Overview has an NPU card;
+  the GPU page is titled "GPU & NPU" when there is one, and keeps the key `gpu`. The core keeps its temperature
+  history in `graphicsTrends` under the NPU's id. Checked on the A16 with llama.cpp running on the NPU (it lists
+  `llama-bench`). Offscreen, 40 s, two runs each against 0.2.2 (measured before rebasing onto 0.2.4): Overview window
+  5.9 and 6.1% against 5.8 and 5.6%, GPU page window 5.3 and 5.8% against 5.0 and 5.1%, GPU page collectors 2.0 and
+  1.1% against 0.8 and 0.7% (the open-files scan, about 10 ms a sample).
 
 - Desktop widget (2026-12-11): the Plasma widget, placed on the desktop (`formFactor` Planar), shows
   `plasma/contents/ui/DesktopView.qml`: tiles for CPU, memory, GPU, hottest sensor, network, disk and battery with
