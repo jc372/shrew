@@ -124,8 +124,14 @@ void checkForRelease(QQuickWindow *window)
     QNetworkRequest request(QUrl(QStringLiteral("https://api.github.com/repos/thinhammer/shrew/releases/latest")));
     request.setRawHeader("User-Agent", "Shrew/" SHREW_VERSION);
     request.setRawHeader("Accept", "application/vnd.github+json");
-    request.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::ManualRedirectPolicy);
+    request.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::UserVerifiedRedirectPolicy);
     auto *reply = network->get(request);
+    QObject::connect(reply, &QNetworkReply::redirected, reply, [reply](const QUrl &url) {
+        if (url.scheme() == QLatin1String("https") && url.host() == QLatin1String("api.github.com"))
+            emit reply->redirectAllowed();
+        else
+            reply->abort();
+    });
     QTimer::singleShot(5000, reply, [reply] {
         if (reply->isRunning())
             reply->abort();
