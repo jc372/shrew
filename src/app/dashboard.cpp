@@ -121,7 +121,7 @@ void checkForRelease(QQuickWindow *window)
 {
     // The response can change the notification version. The browser link is fixed in QML.
     auto *network = new QNetworkAccessManager(window);
-    QNetworkRequest request(QUrl(QStringLiteral("https://api.github.com/repos/jc372/shrew/releases/latest")));
+    QNetworkRequest request(QUrl(QStringLiteral("https://api.github.com/repos/thinhammer/shrew/releases/latest")));
     request.setRawHeader("User-Agent", "Shrew/" SHREW_VERSION);
     request.setRawHeader("Accept", "application/vnd.github+json");
     request.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::ManualRedirectPolicy);
@@ -157,6 +157,7 @@ void checkForRelease(QQuickWindow *window)
 }
 
 Dashboard::Dashboard(QQmlApplicationEngine *engine, QQuickWindow *window, QObject *parent)
+    // Keep the settings identity for existing installs.
     : QObject(parent), settings(QStringLiteral("jc372"), QStringLiteral("Shrew Standalone")), m_engine(engine), m_window(window)
 {
     QJSEngine::setObjectOwnership(window, QJSEngine::CppOwnership);  // the engine's garbage collector must not take it

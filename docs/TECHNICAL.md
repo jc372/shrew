@@ -36,7 +36,7 @@ The standalone dashboard can run on KDE Plasma, GNOME, Hyprland and other Qt-cap
 | Debian 13 and Fedora 45 | GitHub Actions containers on x86-64 and native ARM64 runners | 0.2.4 native | Packages built, installed and launched offscreen. |
 | Arch Linux and Arch Linux ARM | GitHub Actions container on x86-64 and Arch Linux ARM chroot on a native ARM64 runner | 0.2.4 native | Pacman packages built, installed and launched offscreen. |
 
-The [main release build](https://github.com/jc372/shrew/actions/runs/49356075028) and [Arch ARM build](https://github.com/jc372/shrew/actions/runs/49356411710) provide the v0.2.4 CI logs.
+The [main release build](https://github.com/thinhammer/shrew/actions/runs/49356075028) and [Arch ARM build](https://github.com/thinhammer/shrew/actions/runs/49356411710) provide the v0.2.4 CI logs.
 
 ## Hardware coverage
 

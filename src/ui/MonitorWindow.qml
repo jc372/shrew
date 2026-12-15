@@ -172,7 +172,7 @@ ApplicationWindow {
         page = index
         aboutRequested = key === "about"
     }
-    readonly property string sourceUrl: "https://github.com/jc372/shrew"
+    readonly property string sourceUrl: "https://github.com/thinhammer/shrew"
     property string availableRelease
     property bool releaseChecked: false
     property url noticesUrl    // THIRD-PARTY-NOTICES.md, set by dashboard.cpp
@@ -4568,7 +4568,7 @@ ApplicationWindow {
                                 rows: [
                                     {label: qsTr("License"), value: qsTr("Open source, under the MIT license")},
                                     {label: qsTr("Fonts"), value: qsTr("Audiowide, Bangers, Fredoka, Press Start 2P and VT323, under the SIL Open Font License")},
-                                    {label: qsTr("Copyright"), value: "© 2026 jc372"},
+                                    {label: qsTr("Copyright"), value: "© 2026 thinhammer"},
                                     {label: qsTr("Running on"), value: [monitor.osSummary, monitor.system.kernel ? "Linux " + monitor.system.kernel : ""].filter(Boolean).join(" · ")},
                                     {label: qsTr("Graphics"), value: monitor.graphicsInUse},
                                 ].filter(row => row.value)

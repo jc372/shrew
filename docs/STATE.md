@@ -32,10 +32,10 @@ As of: 2026-12-15
 
 ## Install and launch tests
 
-For [v0.2.4](https://github.com/jc372/shrew/releases/tag/v0.2.4), all eight downloads matched the published
+For [v0.2.4](https://github.com/thinhammer/shrew/releases/tag/v0.2.4), all eight downloads matched the published
 `SHA256SUMS`. The published x86-64 DEB and RPM upgraded v0.2.3 in local QEMU guests, returned panel data, and
 launched offscreen as a regular user. GitHub Actions also installed and launched both packages on native ARM64
-runners. [Release build](https://github.com/jc372/shrew/actions/runs/49356075028)
+runners. [Release build](https://github.com/thinhammer/shrew/actions/runs/49356075028)
 
 | Environment | Shrew build | Install and launch result |
 | --- | --- | --- |

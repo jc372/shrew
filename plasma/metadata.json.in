@@ -2,10 +2,10 @@
   "KPlugin": {
     "Authors": [
       {
-        "Name": "jc372"
+        "Name": "thinhammer"
       }
     ],
-    "BugReportUrl": "https://github.com/jc372/shrew/issues",
+    "BugReportUrl": "https://github.com/thinhammer/shrew/issues",
     "Category": "System Information",
     "Description": "Shrew, a system monitor: a live dashboard for CPU, memory, GPU, battery, processes, disks, network, sensors and system details",
     "EnabledByDefault": true,
@@ -14,7 +14,7 @@
     "License": "MIT",
     "Name": "Shrew",
     "Version": "@PROJECT_VERSION@",
-    "Website": "https://github.com/jc372/shrew"
+    "Website": "https://github.com/thinhammer/shrew"
   },
   "KPackageStructure": "Plasma/Applet",
   "X-Plasma-API-Minimum-Version": "6.0",

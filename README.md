@@ -8,7 +8,7 @@ storage, network, and sensor readings into one window. Browse running
 processes, inspect hardware details, or open the disk map to see which folders
 use space.
 
-Shrew started as a dashboard in [Widgets](https://github.com/jc372/widgets).
+Shrew started as a dashboard in [Fixtures (formerly Widgets)](https://github.com/thinhammer/fixtures).
 It works on GNOME, Hyprland, and other Linux desktops with Qt available, and
 includes a live tray widget for Plasma 6.
 
@@ -52,7 +52,7 @@ apps using your connection.
 
 ## Downloads
 
-Get Shrew from the [latest release](https://github.com/jc372/shrew/releases/latest). Shrew is a native program
+Get Shrew from the [latest release](https://github.com/thinhammer/shrew/releases/latest). Shrew is a native program
 (C++ and Rust) built on Qt 6.8 or newer, the version in Debian 13; the packages bring in what it needs. Each package
 includes the Plasma 6 tray widget.
 
@@ -64,14 +64,14 @@ verify it:
 sha256sum --ignore-missing -c SHA256SUMS
 ```
 
-Direct downloads for v0.2.4. [SHA256SUMS](https://github.com/jc372/shrew/releases/download/v0.2.4/SHA256SUMS).
+Direct downloads for v0.2.4. [SHA256SUMS](https://github.com/thinhammer/shrew/releases/download/v0.2.4/SHA256SUMS).
 
 | Distribution | x86-64 | ARM64 | Install command |
 | --- | --- | --- | --- |
-| Arch Linux and derivatives | [x86_64](https://github.com/jc372/shrew/releases/download/v0.2.4/shrew-0.2.4-1-x86_64.pkg.tar.zst) | [aarch64](https://github.com/jc372/shrew/releases/download/v0.2.4/shrew-0.2.4-1-aarch64.pkg.tar.zst) | `sudo pacman -U ./shrew-*.pkg.tar.zst` |
-| Fedora 45 | [x86_64](https://github.com/jc372/shrew/releases/download/v0.2.4/shrew-0.2.4-1.x86_64.rpm) | [aarch64](https://github.com/jc372/shrew/releases/download/v0.2.4/shrew-0.2.4-1.aarch64.rpm) | `sudo dnf install ./shrew-*.rpm` |
-| Debian 13 and Ubuntu 26.04 or newer | [amd64](https://github.com/jc372/shrew/releases/download/v0.2.4/shrew_0.2.4-1_amd64.deb) | [arm64](https://github.com/jc372/shrew/releases/download/v0.2.4/shrew_0.2.4-1_arm64.deb) | `sudo apt install ./shrew_*.deb` |
-| Other Linux (Qt 6.8+) | [x86_64](https://github.com/jc372/shrew/releases/download/v0.2.4/shrew-0.2.4-x86_64.tar.gz) | [aarch64](https://github.com/jc372/shrew/releases/download/v0.2.4/shrew-0.2.4-aarch64.tar.gz) | [Portable archive instructions](#portable-archive) |
+| Arch Linux and derivatives | [x86_64](https://github.com/thinhammer/shrew/releases/download/v0.2.4/shrew-0.2.4-1-x86_64.pkg.tar.zst) | [aarch64](https://github.com/thinhammer/shrew/releases/download/v0.2.4/shrew-0.2.4-1-aarch64.pkg.tar.zst) | `sudo pacman -U ./shrew-*.pkg.tar.zst` |
+| Fedora 45 | [x86_64](https://github.com/thinhammer/shrew/releases/download/v0.2.4/shrew-0.2.4-1.x86_64.rpm) | [aarch64](https://github.com/thinhammer/shrew/releases/download/v0.2.4/shrew-0.2.4-1.aarch64.rpm) | `sudo dnf install ./shrew-*.rpm` |
+| Debian 13 and Ubuntu 26.04 or newer | [amd64](https://github.com/thinhammer/shrew/releases/download/v0.2.4/shrew_0.2.4-1_amd64.deb) | [arm64](https://github.com/thinhammer/shrew/releases/download/v0.2.4/shrew_0.2.4-1_arm64.deb) | `sudo apt install ./shrew_*.deb` |
+| Other Linux (Qt 6.8+) | [x86_64](https://github.com/thinhammer/shrew/releases/download/v0.2.4/shrew-0.2.4-x86_64.tar.gz) | [aarch64](https://github.com/thinhammer/shrew/releases/download/v0.2.4/shrew-0.2.4-aarch64.tar.gz) | [Portable archive instructions](#portable-archive) |
 
 After installation, open Shrew from your app menu or run `shrew`.
 See the [install and launch test results](docs/STATE.md#install-and-launch-tests)
