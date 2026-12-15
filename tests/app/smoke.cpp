@@ -417,7 +417,25 @@ private slots:
             {QStringLiteral("device"), QStringLiteral("/dev/fastrpc-cdsp")}, {QStringLiteral("access"), QStringLiteral("ready")},
             {QStringLiteral("runtime"), false},
             {QStringLiteral("apps"), QVariantList{app(4242, "llama-server", false), app(812, "cdsprpcd", true)}}};
-        window->setProperty("snapshot", QVariantMap{{QStringLiteral("npus"), QVariantList{npu}}});
+        const QVariant none = QVariant::fromValue(nullptr);   // null in QML (an empty QVariant is undefined)
+        // Every field the collector sends, null where an Adreno reports nothing (docs/COLLECTORS.md).
+        QVariantMap gpu;
+        for (const char *key : {"busy", "memoryBusy", "memoryClock", "memory", "total", "hotspot", "memoryTemp", "watts",
+                                "powerLimit", "fanRpm", "fanPercent", "linkWidth"})
+            gpu.insert(QString::fromLatin1(key), none);
+        gpu.insert(QStringLiteral("id"), QStringLiteral("3d00000.gpu"));
+        gpu.insert(QStringLiteral("name"), QStringLiteral("adreno-44070001"));
+        gpu.insert(QStringLiteral("driver"), QStringLiteral("adreno"));
+        gpu.insert(QStringLiteral("linkSpeed"), QString());
+        gpu.insert(QStringLiteral("pciId"), QString());
+        gpu.insert(QStringLiteral("address"), QString());
+        gpu.insert(QStringLiteral("governor"), QStringLiteral("simple_ondemand"));
+        gpu.insert(QStringLiteral("clockSteps"), 3);
+        gpu.insert(QStringLiteral("temp"), 48.0);
+        gpu.insert(QStringLiteral("clock"), 547.0);
+        gpu.insert(QStringLiteral("maxClock"), 1200.0);
+        gpu.insert(QStringLiteral("residency"), QVariantList{QVariantList{300, 750}, QVariantList{547, 200}, QVariantList{1200, 50}});
+        window->setProperty("snapshot", QVariantMap{{QStringLiteral("npus"), QVariantList{npu}}, {QStringLiteral("gpus"), QVariantList{gpu}}});
         window->setProperty("graphicsTrends", QVariantMap{{QStringLiteral("cdsp"),
             QVariantMap{{QStringLiteral("temp"), QVariantList{45.5, 46.0, 49.2, 52.4}}}}});
         const int gpuPage = window->property("gpuPage").toInt();
@@ -442,6 +460,21 @@ private slots:
         QTest::qWait(300);
         if (!shots.isEmpty())
             window->grabWindow().save(shots + QStringLiteral("/npu-gpu-page.png"));
+        // Time at each clock: below the NPU, closed until opened.
+        QQuickItem *clockTimes = findItem(window->contentItem(), QStringLiteral("clockTimes"));
+        QVERIFY(clockTimes && clockTimes->isVisible());
+        QVERIFY(clockTimes->y() > panel->y());
+        QVERIFY(!window->property("clockTimesOpen").toBool());
+        const qreal closedHeight = clockTimes->height();
+        window->setProperty("clockTimesOpen", true);
+        QVERIFY(QTest::qWaitFor([&] { return clockTimes->height() > closedHeight + 40; }, 3000));
+        if (!shots.isEmpty()) {
+            const int height = window->height();
+            window->setHeight(1700);   // tall enough to show the section below the NPU
+            QTest::qWait(400);
+            window->grabWindow().save(shots + QStringLiteral("/clock-times-open.png"));
+            window->setHeight(height);
+        }
 
         // Without an NPU, the page keeps its old name.
         window->setProperty("snapshot", QVariantMap{});

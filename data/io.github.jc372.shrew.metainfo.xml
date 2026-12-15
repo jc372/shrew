@@ -28,6 +28,7 @@
     <release version="0.2.5" date="2026-12-15">
       <description>
         <p>Shows the neural processor (NPU) on Snapdragon laptops: a card on Overview, and on the GPU page, now "GPU &amp; NPU", its state, the temperature of its vector and matrix units, whether apps can reach it, and which of your apps are using it. Linux doesn't report how busy an NPU is, so Shrew doesn't guess.</p>
+        <p>The GPU's time at each clock moves to the bottom of the page, closed until you open it.</p>
       </description>
     </release>
     <release version="0.2.4" date="2026-12-14">

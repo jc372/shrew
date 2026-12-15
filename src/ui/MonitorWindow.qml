@@ -610,6 +610,8 @@ ApplicationWindow {
             return entry
         }).sort((a, b) => rank[a.severity] - rank[b.severity] || kernelAreaOrder.indexOf(a.name) - kernelAreaOrder.indexOf(b.name))
     }
+    // The GPU page's "Time at each clock" section: closed until opened, remembered while Shrew runs.
+    property bool clockTimesOpen: false
     property var kernelOpen: ({})
     function toggleKernelArea(name) {
         const open = Object.assign({}, kernelOpen)
@@ -2729,9 +2731,6 @@ ApplicationWindow {
                             required property var modelData
                             readonly property var gpu: modelData
                             readonly property var history: monitor.graphicsTrends[gpu.id] || {}
-                            readonly property var residency: history.recent || gpu.residency || []
-                            readonly property bool residencyRecent: Boolean(history.recent)
-                            readonly property real residencyTotal: residency.reduce((sum, row) => sum + row[1], 0)
                             readonly property var activity: history.active || []
                             readonly property var readings: [
                                 {name: qsTr("Utilization"), value: monitor.percent(gpu.busy), show: gpu.busy !== null},
@@ -2829,39 +2828,6 @@ ApplicationWindow {
                                         visible: adapter.gpu.memoryTemp !== null
                                         label: qsTr("Graphics memory temperature")
                                         reading: adapter.gpu.memoryTemp
-                                    }
-                                }
-
-                                Panel {
-                                    visible: adapter.residencyTotal > 0
-                                    color: monitor.alternateSurface
-                                    implicitHeight: residencyBody.implicitHeight + 24
-                                    ColumnLayout {
-                                        id: residencyBody
-                                        anchors.left: parent.left
-                                        anchors.right: parent.right
-                                        anchors.top: parent.top
-                                        anchors.margins: 12
-                                        spacing: 8
-                                        Caption {
-                                            text: adapter.residencyRecent ? qsTr("Time at each clock · since the last sample")
-                                                : qsTr("Time at each clock · since boot")
-                                            font.weight: Font.DemiBold
-                                        }
-                                        Bars {
-                                            Layout.fillWidth: true
-                                            ink: monitor.ink
-                                            muted: monitor.muted
-                                            track: monitor.borderColor
-                                            barColor: monitor.violet
-                                            labelWidth: 90
-                                            valueWidth: 60
-                                            barHeight: 8
-                                            rows: adapter.residency.slice().reverse().map(row => ({
-                                                label: row[0].toFixed(0) + " MHz",
-                                                fraction: row[1] / adapter.residencyTotal,
-                                                text: monitor.percent(100 * row[1] / adapter.residencyTotal)}))
-                                        }
                                     }
                                 }
 
@@ -2988,6 +2954,71 @@ ApplicationWindow {
                                         + "Only your own apps are visible.")
                                         + (npuPanel.services.length ? " " + qsTr("Also open by FastRPC's own service: %1.")
                                             .arg(npuPanel.services.map(app => app.name).join(", ")) : "")
+                                }
+                            }
+                        }
+                    }
+
+                    // ── Time at each clock, per GPU: closed until asked for ──
+                    Panel {
+                        id: clockTimes
+                        objectName: "clockTimes"
+                        readonly property var adapters: monitor.graphics.map(gpu => {
+                            const history = monitor.graphicsTrends[gpu.id] || {}
+                            const rows = history.recent || gpu.residency || []
+                            return {name: gpu.name, recent: Boolean(history.recent), rows: rows,
+                                    total: rows.reduce((sum, row) => sum + row[1], 0)}
+                        }).filter(adapter => adapter.total > 0)
+                        visible: adapters.length > 0
+                        Layout.topMargin: 6
+                        implicitHeight: clockTimesBody.implicitHeight + 8
+
+                        ColumnLayout {
+                            id: clockTimesBody
+                            anchors.fill: parent
+                            anchors.leftMargin: 8
+                            anchors.rightMargin: 12
+                            anchors.topMargin: 4
+                            anchors.bottomMargin: 4
+                            spacing: 2
+
+                            ToolButton {
+                                objectName: "clockTimesToggle"
+                                checkable: true
+                                checked: monitor.clockTimesOpen
+                                onToggled: monitor.clockTimesOpen = checked
+                                implicitHeight: 30
+                                text: (checked ? "▾  " : "▸  ") + qsTr("Time at each clock")
+                                Accessible.name: qsTr("Time the GPU spent at each clock")
+                            }
+                            Repeater {
+                                // Built only when open.
+                                model: monitor.clockTimesOpen ? clockTimes.adapters : []
+                                ColumnLayout {
+                                    required property var modelData
+                                    Layout.fillWidth: true
+                                    Layout.leftMargin: 8
+                                    Layout.bottomMargin: 8
+                                    spacing: 8
+                                    Caption {
+                                        text: (clockTimes.adapters.length > 1 ? modelData.name + " · " : "")
+                                            + (modelData.recent ? qsTr("since the last sample") : qsTr("since boot"))
+                                        font.weight: Font.DemiBold
+                                    }
+                                    Bars {
+                                        Layout.fillWidth: true
+                                        ink: monitor.ink
+                                        muted: monitor.muted
+                                        track: monitor.borderColor
+                                        barColor: monitor.violet
+                                        labelWidth: 90
+                                        valueWidth: 60
+                                        barHeight: 8
+                                        rows: modelData.rows.slice().reverse().map(row => ({
+                                            label: row[0].toFixed(0) + " MHz",
+                                            fraction: row[1] / modelData.total,
+                                            text: monitor.percent(100 * row[1] / modelData.total)}))
+                                    }
                                 }
                             }
                         }
