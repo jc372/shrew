@@ -5,10 +5,11 @@
   <summary>Monitor Linux hardware and system activity</summary>
   <metadata_license>CC0-1.0</metadata_license>
   <project_license>MIT AND OFL-1.1 AND Zlib</project_license>
-  <url type="homepage">https://github.com/jc372/shrew</url>
-  <url type="bugtracker">https://github.com/jc372/shrew/issues</url>
+  <url type="homepage">https://github.com/thinhammer/shrew</url>
+  <url type="bugtracker">https://github.com/thinhammer/shrew/issues</url>
+  <!-- Keep the developer ID for existing installs. -->
   <developer id="io.github.jc372">
-    <name>jc372</name>
+    <name>thinhammer</name>
   </developer>
   <description>
     <p>Shrew brings live resource use and hardware details together in one dashboard. See CPU and memory activity, inspect processes, and watch disk and network traffic over time.</p>
@@ -20,7 +21,7 @@
   </provides>
   <screenshots>
     <screenshot type="default">
-      <image>https://raw.githubusercontent.com/jc372/shrew/v0.2.0/docs/shrew-overview.png</image>
+      <image>https://raw.githubusercontent.com/thinhammer/shrew/v0.2.0/docs/shrew-overview.png</image>
       <caption>The overview dashboard with example readings</caption>
     </screenshot>
   </screenshots>
